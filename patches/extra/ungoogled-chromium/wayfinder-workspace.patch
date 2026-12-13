@@ -1,0 +1,32 @@
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -950,6 +950,29 @@
+ bool HandleNewTabPageLocationOverride(
+     GURL* url,
+     content::BrowserContext* browser_context) {
++#if BUILDFLAG(IS_WIN)
++  // The Wayfinder distribution loads its panel using the normal extension
++  // loader. Do not override a managed new-tab preference or private profiles.
++  const auto* command_line = base::CommandLine::ForCurrentProcess();
++  if (command_line->HasSwitch("wayfinder")) {
++    Profile* workspace_profile = Profile::FromBrowserContext(browser_context);
++    if (!workspace_profile || !workspace_profile->IsRegularProfile() ||
++        workspace_profile->IsOffTheRecord()) {
++      return false;
++    }
++    const bool workspace_url =
++        url->SchemeIs(content::kChromeUIScheme) && url->host() == "wayfinder";
++    const bool use_workspace_new_tab =
++        search::IsNewTabOrigin(*url) && !command_line->HasSwitch("custom-ntp") &&
++        workspace_profile->GetPrefs()
++            ->GetString(prefs::kNewTabPageLocationOverride)
++            .empty();
++    if (workspace_url || use_workspace_new_tab) {
++      *url = GURL("chrome-extension://lekjpehhdeklcnjmaaidjbigjahgfcad/index.html");
++      return true;
++    }
++  }
++#endif
+   if (!search::IsNewTabOrigin(*url)) {
+     return false;
+   }

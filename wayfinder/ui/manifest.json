@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Wayfinder",
+  "description": "Local research, monitoring and drafts in Wayfinder Browser.",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu2R8Y8a3kUprpCiIRyJNCB24WL/zR0ieE9k9e+a50ET9W5XjM+JN6I3OmP2vRiWtxUJZxCzo2uJXXpfBxydoX0A1YyJNEMAMe3YROiSK9+0TcNNG2WGEaZ93gTY/X+yCMobWNxDeN3BPdB5H7uch7VC6ZuNDQNRNhaou4s5F16w7UZLeMRxGyVFJWR1CdgGhgRocg4K4/rB1p+1ccRdKkQOrJx4SdYZR2/lNqcyU2pTZd8r/E0/ZkS883dCLeqDfRHDhKzcfjdRNqUlrLUCShzOhZQYfMqmiE2NJP4UEIXaCl+hF6QP5jzDZPeAL4RREShfXx1bQxpFsiDJX083ahwIDAQAB",
+  "action": { "default_title": "Wayfinder side panel (Ctrl+Shift+Y)", "default_icon": "icon.png" },
+  "icons": { "128": "icon.png" },
+  "permissions":["sidePanel","contextMenus","activeTab","storage"],
+  "host_permissions":["http://127.0.0.1/*"],
+  "background": { "service_worker": "worker.js" },
+  "side_panel": { "default_path": "index.html?panel" },
+  "commands": { "_execute_action": { "suggested_key": { "default": "Ctrl+Shift+Y" } } },
+  "content_security_policy":{"extension_pages":"default-src 'self'; script-src 'self'; object-src 'none'; connect-src http://127.0.0.1:*; img-src 'self' data:; frame-src 'none'; base-uri 'none'; form-action 'none'"}
+}

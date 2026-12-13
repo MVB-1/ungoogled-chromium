@@ -1,4 +1,16 @@
-# ungoogled-chromium
+# Wayfinder for Windows
+
+This branch is a fork of ungoogled-chromium with a new-tab workspace and a side panel for local AI research. Give it a goal, choose public pages or a search query, then let the Windows tray agent work while the browser is closed. Review saved evidence and export a draft when it finishes.
+
+**[Setup, build, and test instructions](wayfinder/README.md)** · [Windows build script](wayfinder/build.ps1) · [Agent source](wayfinder/agent) · [Chromium patch](patches/extra/ungoogled-chromium/wayfinder-workspace.patch)
+
+![Wayfinder new-tab workspace](wayfinder/workspace.png)
+
+The default build packages the checksum-pinned Windows x64 distribution of ungoogled-chromium with the Wayfinder launcher, local agent and browser UI. The optional native build applies the fork's Chromium patch. Both paths use the same local model API and task history format.
+
+---
+
+# Upstream ungoogled-chromium
 
 *A lightweight approach to removing Google web service dependency*
 

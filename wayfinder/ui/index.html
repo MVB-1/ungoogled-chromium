@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wayfinder</title>
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header id="compact">
+    <button class="icon" id="menu" title="Task history" aria-label="Task history" data-icon="menu"></button>
+    <span class="brand"><img src="icon.png" alt="">Wayfinder</span>
+    <button class="icon" data-new data-icon="plus" aria-label="New task" title="New task"></button>
+    <button class="icon" data-config data-icon="gear" aria-label="Model settings" title="Model settings"></button>
+  </header>
+  <button id="shade" aria-label="Close navigation" hidden></button>
+  <aside>
+    <div class="brand"><img src="icon.png" alt="">Wayfinder</div>
+    <button class="primary new" data-new><i data-icon="plus"></i>New task <kbd>Alt N</kbd></button>
+    <div class="caption history">Tasks <span id="total"></span><button id="filter" title="Filter tasks" aria-label="Filter tasks" data-icon="filter" class="icon"></button></div>
+    <select id="filters" aria-label="Show tasks" hidden>
+      <option value="all">All tasks</option><option value="active">In progress</option><option value="attention">Need attention</option><option value="complete">Completed</option>
+    </select>
+    <nav id="list" aria-label="Task history"></nav>
+    <div class="sideBottom">
+      <button id="sideHelp"><i data-icon="help"></i>How it works</button>
+      <button id="model" data-config><i class="model-icon" data-icon="cpu"></i><span><b id="modelName">Local model</b><small id="modelStatus">Connecting…</small></span><i data-icon="gear"></i></button>
+    </div>
+  </aside>
+  <main>
+    <div id="offline" role="alert" hidden>Agent unavailable. Open Wayfinder.exe to reconnect.</div>
+    <section id="home">
+      <div class="scene" aria-hidden="true"></div>
+      <div class="homeContent">
+        <div class="eyebrow"><span></span> Private workspace</div>
+        <h1>What can I work on?</h1>
+        <form id="composer">
+          <label class="sr" for="goal">Task instructions</label>
+          <textarea id="goal" placeholder="Give the agent a task…" maxlength="4000" rows="3" required></textarea>
+          <div id="sourcesBox" class="extra" hidden>
+            <div class="row"><label class="grow" for="urls">Starting pages</label><button id="currentTab" type="button" class="outline" hidden>Use current tab</button></div>
+            <textarea id="urls" placeholder="https://example.org/  ·  One public URL per line" rows="2" maxlength="16384"></textarea>
+            <small>Up to 8 public HTTPS pages. The agent can follow their links. Leave out private or signed URLs.</small>
+            <label class="check watch"><input id="watch" type="checkbox">Monitor one page for text changes</label>
+            <div id="interval" hidden>
+              <label>Minutes between checks<input id="minutes" type="number" min="1" max="1440" value="15"></label>
+              <small>Saves a baseline, then reports the first change in the extracted text. Each check uses one step.</small>
+            </div>
+          </div>
+          <div id="searchBox" class="extra" hidden>
+            <label for="query">Public search</label>
+            <input id="query" placeholder="Enter your search terms" maxlength="300">
+            <small>Starting the task sends this exact query to DuckDuckGo. New queries need your approval.</small>
+          </div>
+          <div id="limitsBox" class="extra" hidden>
+            <label>Step limit<input id="steps" type="number" value="120" min="3" max="10000"></label>
+            <label>Time limit in hours<input id="hours" type="number" value="24" min="1" max="720"></label>
+          </div>
+          <div class="tools">
+            <button type="button" data-box="sourcesBox" aria-expanded="false"><i data-icon="link"></i><span>Sources</span></button>
+            <button type="button" data-box="searchBox" aria-expanded="false"><i data-icon="globe"></i><span>Search</span></button>
+            <button type="button" data-box="limitsBox" aria-expanded="false"><i data-icon="clock"></i><span>Limits</span></button>
+            <button id="run" class="primary" title="Start task (Ctrl+Enter)"><span>Start task</span><i data-icon="up"></i></button>
+          </div>
+        </form>
+        <div id="tip"><i data-icon="shield"></i><span>Reads public pages. Keeps drafts local. Pauses before sharing.</span></div>
+        <div id="welcome">
+          <div class="caption">Start with a task</div>
+          <div id="examples">
+            <button data-example="compare"><i data-icon="layers"></i><b>Compare sources</b><span>Find differences and cite the evidence.</span></button>
+            <button data-example="watch"><i data-icon="watch"></i><b>Watch a page</b><span>Check for changes over time.</span></button>
+            <button data-example="draft"><i data-icon="edit"></i><b>Draft a brief</b><span>Turn research into a local draft.</span></button>
+          </div>
+          <div class="first"><button id="demo"><i data-icon="play"></i>Try an offline demo</button><span>·</span><button data-config id="setup">Connect a local model <i data-icon="arrow"></i></button></div>
+        </div>
+      </div>
+    </section>
+    <section id="detail" hidden>
+      <div id="detailTop"><button class="subtle" data-new><i data-icon="left"></i>Workspace</button><span class="grow"></span><button class="icon" id="export" title="Export Markdown" aria-label="Export Markdown" data-icon="download"></button><button class="icon" id="trash" title="Remove task" aria-label="Remove task" data-icon="trash"></button></div>
+      <div id="taskStatus"></div>
+      <h2 id="taskTitle"></h2>
+      <div id="metrics"></div>
+      <div id="actions"></div>
+      <div id="review"></div>
+      <div id="tabs"><button data-tab="result">Result</button><button data-tab="activity">Activity</button><button data-tab="sources">Sources</button></div>
+      <div id="body"></div>
+    </section>
+  </main>
+  <dialog id="prefs">
+    <form id="settings">
+      <div class="dialogHeader"><h2>Local model</h2><button type="button" class="icon" aria-label="Close" data-close data-icon="x"></button></div>
+      <p>Connect to an OpenAI-compatible server on this computer. Page text and tasks go to the server you choose.</p>
+      <div class="presets"><button type="button" data-port="1234">LM Studio</button><button type="button" data-port="11434">Ollama</button></div>
+      <label>API base URL<input id="base" type="url" required autocomplete="off"></label>
+      <label>API key <small>Optional · held in memory until exit</small><input id="key" type="password" autocomplete="off" maxlength="2048" placeholder="Leave empty for local servers"></label>
+      <button type="button" id="forget" hidden>Clear session key</button>
+      <label for="modelId">Model ID</label>
+      <div class="fields"><input id="modelId" required placeholder="Type or discover a model" list="models" autocomplete="off"><button type="button" class="outline" id="detect">Find models</button></div>
+      <datalist id="models"></datalist>
+      <select id="choices" aria-label="Discovered models" hidden></select>
+      <p id="testReport" aria-live="polite"></p>
+      <details><summary>Advanced</summary>
+        <label>Response timeout in seconds<input type="number" id="timeout" min="15" max="1800"></label>
+        <label class="check"><input type="checkbox" id="json">Request JSON mode when available</label>
+      </details>
+      <div class="footer"><button class="subtle" type="button" data-close>Cancel</button><button class="primary">Save settings</button></div>
+    </form>
+  </dialog>
+  <dialog id="help">
+    <div class="dialogHeader"><h2>How it works</h2><button class="icon" aria-label="Close" data-close data-icon="x"></button></div>
+    <h3>Connect a model</h3><p>Start LM Studio or Ollama, open model settings and select Find models. Pick a chat model that can return JSON.</p>
+    <h3>Give it a starting point</h3><p>Add public URLs or a search query, or just describe a local draft. Right-click a page or link to add its address. The reader skips page scripts and never uses your signed-in cookies. For a page that requires JavaScript, select the relevant text and use the right-click menu to prepare a local summary.</p>
+    <h3>Let the task run</h3><p>Close the window and Wayfinder keeps working in the system tray while the PC is awake. To stop it, use the tray menu. Reopening Wayfinder resumes unfinished work within its time limit.</p>
+    <h3>You stay in control</h3><p>Check Activity and Sources to verify results. The agent cannot submit forms, pay, post, or send messages. It pauses for you to handle those steps. Review any suggested search before sharing it.</p>
+    <p>Open the side panel with <kbd>Ctrl Shift Y</kbd>. Start a new task with <kbd>Alt N</kbd>.</p>
+    <div class="footer"><button class="primary" data-close>Got it</button></div>
+  </dialog>
+  <dialog id="sourceText"><div class="dialogHeader"><h2 id="sourceTitle"></h2><button class="icon" aria-label="Close" data-close data-icon="x"></button></div><div class="prose" id="sourceCopy"></div></dialog>
+  <div id="toast" role="status" hidden></div>
+  <script src="app.js" type="module"></script>
+</body>
+</html>

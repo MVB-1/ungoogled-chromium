@@ -1,0 +1,26 @@
+WAYFINDER FOR WINDOWS X64
+
+Extract the entire folder, then start Wayfinder.exe. Keep Engine, Runtime, UI and
+Agent next to it. This build is unsigned. It creates a separate browser profile.
+
+Start your local model server. Click Connect model. Choose LM Studio (1234) or
+Ollama (11434), or enter your OpenAI-compatible loopback /v1 base URL.
+Click Find models, choose a chat model, then Save settings. Optional API keys
+stay in memory until the agent exits. An offline demo works without a model.
+
+Add public HTTPS sources or a public query before starting research. The agent
+can follow links on the pages it reads. Only submit public URLs and queries.
+It reads static text without your cookies and cannot send, pay, or post.
+Check results and citations. A model can make mistakes.
+
+Ctrl+Shift+Y opens the side panel. Right-click an HTTPS page or link to use it
+as a starting source. You can use the address bar for ordinary browsing.
+
+Tasks keep running in the system tray when you close the browser. Keep your
+computer awake and the model running. To stop the runner, right-click its tray
+icon. Open Wayfinder.exe again to recover unfinished work before its time limit.
+Local settings, saved text, tasks and profile are in %LOCALAPPDATA%\Wayfinder.
+
+This build has no automatic updater. Check for new engine builds regularly.
+Licenses are in LICENSE.txt, Runtime\LICENSE and chrome://credits.
+Source: https://github.com/MVB-1/ungoogled-chromium/tree/wayfinder
