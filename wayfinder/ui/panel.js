@@ -122,7 +122,7 @@ function update() {
   $('background').disabled=running;
   $('privacyText').textContent=running?
     (view.background?'Keep this tab open. You can switch tabs, close the panel or minimize Wayfinder.':'Leaving this tab or closing the panel will pause the task.'):
-    'Sites open automatically. Visible text goes to your local model. Typing needs your approval.';
+    'Ordinary clicks run automatically. Your local model sees visible text. Typing needs approval.';
   $('progress').hidden=!running;
   $('count').textContent='Step '+Math.max(view.step||0,1);
   const controlled=view.tabs?.find(t=>t.id===view.id);

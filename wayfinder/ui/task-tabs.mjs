@@ -147,6 +147,7 @@ export class TaskTabs {
       // during this exact input. A user-created tab alone is not a child.
       const created=new Set();
       const d=this.driver;
+      const previousWindow=job.background && await chrome.windows.get(this.windowId);
       let prior=(await chrome.tabs.query({windowId:this.windowId,active:true}))[0]?.id;
       const observe=tab=>{if (tab.windowId===this.windowId) created.add(tab.id);};
       // With noopener, openerTabId can identify the foreground tab instead
@@ -182,10 +183,23 @@ export class TaskTabs {
               // A site's window.open can select the new tab. Return to the
               // user's last selection only if that child still has focus.
               if (job.background && child.active && prior!=null && prior!==child.id) {
-                const previous=await chrome.tabs.get(prior).catch(()=>null);
+                const returnId=prior;
+                const previous=await chrome.tabs.get(returnId).catch(()=>null);
                 const latest=await chrome.tabs.get(id).catch(()=>null);
-                if (previous?.windowId===this.windowId && latest?.active && latest.windowId===this.windowId)
-                  await chrome.tabs.update(previous.id,{active:true}).catch(()=>{});
+                if (previous?.windowId===this.windowId && latest?.active && latest.windowId===this.windowId) {
+                  await chrome.tabs.update(returnId,{active:true}).catch(()=>{});
+                  // On Windows, a script-created tab can restore a minimized
+                  // window. Re-minimize only after an attributed popup, while
+                  // our restored tab is still selected in that same window.
+                  if (previousWindow.state==='minimized') {
+                    await delay(100,this.signal);
+                    const win=await chrome.windows.get(this.windowId);
+                    const returned=await chrome.tabs.get(returnId).catch(()=>null);
+                    this.signal.throwIfAborted();
+                    if (win.state!=='minimized' && returned?.active && returned.windowId===this.windowId)
+                      await chrome.windows.update(this.windowId,{state:'minimized'});
+                  }
+                }
               }
               return await this.join(child.id,popup);
             }

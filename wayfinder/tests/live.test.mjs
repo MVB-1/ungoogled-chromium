@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {modelView,policy,usable} from '../ui/live-policy.mjs';
 import {runLive} from '../ui/live-run.mjs';
+import {TabDriver} from '../ui/tab-driver.mjs';
 import {livePlan,settings} from '../agent/model.mjs';
 import {origin,seedButton} from '../agent/service.mjs';
 
@@ -36,6 +37,12 @@ test('only a fresh profile receives the toolbar default',()=>{
   seedButton(data);
   assert.equal(readFileSync(file,'utf8'),choice);
 });
+test('each release uses a fresh worker URL so existing profiles cannot retain the old click rules',()=>{
+  const manifest=JSON.parse(readFileSync(new URL('../ui/manifest.json',import.meta.url)));
+  const entry=manifest.background.service_worker;
+  assert.equal(entry,'worker-'+manifest.version+'.js');
+  assert.ok(readFileSync(new URL('../ui/'+entry,import.meta.url),'utf8').length);
+});
 test('model context excludes href, DOM metadata, form values and coordinates',()=>{
   const safe=modelView({...view,cookies:'secret',controls:[{...link,href:site+'?private',value:'sensitive'}]});
   assert.equal(safe.controls[0].name,'Catalog');
@@ -53,17 +60,47 @@ test('disallow arbitrary code, coordinates, selectors, keyboard shortcuts and ma
   assert.equal(allowed.url,undefined);
   assert.equal(allowed.js,undefined);
 });
-test('ordinary links open without approval, while uncertain controls still require review',()=>{
+test('ordinary links and browsing buttons work without guiding or approving each step',()=>{
   for (const change of [{href:'https://another.example/'},{href:site+'?q=a'},{custom:true},
     {inForm:true},{href:site+'?id=2',expands:true}]) assert.equal(policy(click,onLink(change)).review,false);
   assert.equal(policy(click,onLink({custom:true})).navigateTo,link.href);
   assert.equal(policy(click,onLink({href:'https://another.example/'})).navigateTo,'https://another.example/');
-  assert.equal(policy({...click,id:3},view).review,true);
+  assert.equal(policy({...click,id:3},view).review,false);
   assert.equal(policy(click,onLink({role:'summary',name:'Map prices',href:null})).review,false);
   assert.equal(policy(click,onLink({role:'button',name:'Next page',href:null})).review,false);
-  assert.equal(policy(click,onLink({role:'button',name:'Next page',href:null,custom:true})).review,true);
+  assert.equal(policy(click,onLink({role:'button',name:'Next page',href:null,custom:true})).review,false);
   assert.equal(policy(click,onLink({currentPage:true})).action,'invalid');
   assert.equal(modelView(onLink({currentPage:true})).controls[0].currentPage,true);
+});
+test('VIEW, custom controls, buttons in empty forms and site-specific labels get a trusted click',()=>{
+  for (const props of [
+    {name:'VIEW'},{name:'View',custom:true},{name:'Room inventory',role:'link',custom:true},
+    {name:'VIEW',inForm:true,custom:true},{name:'East room',role:'tab'},{name:'Voir la carte'},
+    {name:'Anzeige',custom:true},{name:'おすすめ'},{name:'Trail overview'},
+  ]) {
+    const page={...view,focused:1,controls:[{role:'button',id:1,...props}]};
+    for (const action of [click,{action:'press',id:1,key:'Enter'}]) {
+      if (props.inForm && action.action==='press') continue;
+      const result=policy(action,page);
+      assert.equal(result.action,action.action,props.name);
+      assert.equal(result.review,false,props.name);
+      assert.equal(result.explanation,undefined);
+      assert.equal(result.navigateTo,undefined);
+    }
+  }
+});
+test('risky VIEW lookalikes are blocked or reviewed for the particular effect',()=>{
+  const choose=props=>policy(click,{...view,controls:[{id:1,role:'button',name:'VIEW',custom:true,...props}]});
+  for (const props of [{privateForm:true,inForm:true},{intent:'checkoutButton'},{intent:'deleteItem'},
+    {writes:true},{submit:true,inForm:true},{name:'Authorize payment'},{name:'Start trial'},
+    {name:'Withdraw'},{name:'Update profile'},{name:'Send message'},{href:'https://shop.example/pay'}])
+    assert.equal(choose(props).action,'handoff',JSON.stringify(props));
+  for (const props of [{toggle:true},{role:'switch'},{role:'checkbox'},{checked:false},
+    {inForm:true,formHasInput:true},{search:true,inForm:true},{submit:true,search:true}]) {
+    const result=choose(props);
+    assert.equal(result.review,true,JSON.stringify(props));
+    assert.match(result.explanation,/setting|search terms|information/);
+  }
 });
 test('sensitive actions require a manual handoff even when labeled as navigation',()=>{
   for (const change of [{name:'Pay now'},{name:'Send message'},{name:'Remove address'},
@@ -106,6 +143,30 @@ test('a changed model or endpoint stops a live plan before network access',async
   await assert.rejects(livePlan(config,'',{...request,model:'second'}),/settings changed/);
   await assert.rejects(livePlan(config,'',{...request,base:'http://localhost:8000'}),/settings changed/);
 });
+test('only a public site navigation from the clicked top frame can carry the task across sites',()=>{
+  const destinations=[];
+  const driver=new TabDriver({id:23,url:site},new AbortController().signal,()=>{},true,url=>destinations.push(url));
+  Object.assign(driver,{attached:true,frame:'main',url:site});
+  const event=(options={},tabId=23)=>driver.event({tabId},'Page.frameRequestedNavigation',{
+    reason:'scriptInitiated',frameId:'main',url:'https://maps.example/guide',disposition:'currentTab',...options});
+  event();
+  driver.armNavigation();
+  driver.activation.expires=0;
+  event();
+  driver.armNavigation();
+  event({},24);
+  event({frameId:'subframe'});
+  event({reason:'formSubmissionPost'});
+  event({disposition:'newTab'});
+  event({url:'https://maps.example/checkout'});
+  event({url:'chrome://settings'});
+  event({url:'http://127.0.0.1:1234/'});
+  event({url:site+'/catalogue'});
+  assert.deepEqual(destinations,[]);
+  event();
+  event({url:'https://unrelated.example/'});
+  assert.deepEqual(destinations,['https://maps.example/guide']);
+});
 function scenario(actions,override={}) {
   const controller=new AbortController(), performed=[], requests=[];
   const driver={open:async()=>{},current:async()=>({url:site}),snapshot:async()=>view,
@@ -124,6 +185,14 @@ test('only a granted single action runs, then the agent observes again',async()=
   assert.deepEqual(s.performed.map(a=>a.action),['type','click']);
   assert.equal(s.requests.length,3);
   assert.match(s.requests[1].history[0],/Input delivered/);
+});
+test('the model can choose an unfamiliar control and read its result without an approval round trip',async()=>{
+  const s=scenario([click,finish],{review:async()=>assert.fail('A browsing click asked for confirmation')});
+  s.driver.snapshot=async()=>({...view,controls:[{id:1,name:'VIEW',role:'button',custom:true}],
+    text:s.performed.length?'17 printed maps':'Inventory'});
+  assert.equal((await s.run()).kind,'answer');
+  assert.equal(s.performed.length,1);
+  assert.equal(s.requests[1].view.text,'17 printed maps');
 });
 test('a combined search cannot be submitted twice by switching controls',async()=>{
   for (const repeated of [{action:'press',id:2,key:'Enter'},{action:'click',id:3}]) {

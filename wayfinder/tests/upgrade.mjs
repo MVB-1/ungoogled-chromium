@@ -11,7 +11,7 @@ const root=resolve(import.meta.dirname,'../../build/Wayfinder');
 const data=mkdtempSync(resolve(root,'../upgrade-profile-'));
 const panel=join(data,'Panel');
 mkdirSync(panel);
-const {key,name,version}=JSON.parse(readFileSync(join(root,'UI','manifest.json')));
+const {key,name,version,background}=JSON.parse(readFileSync(join(root,'UI','manifest.json')));
 const previous=process.argv.includes('--previous')?'1.1.0':'1.0.0';
 writeFileSync(join(panel,'manifest.json'),JSON.stringify({
   key,name,manifest_version:3,version:previous,action:{default_title:name},
@@ -29,7 +29,8 @@ async function launch(upgraded) {
     const deadline=Date.now()+15000;
     while (Date.now()<deadline) {
       const {targetInfos}=await browser.send('Target.getTargets');
-      const worker=targetInfos.find(t=>t.type==='service_worker' && t.url===origin+'/worker.js');
+      const entry=upgraded?background.service_worker:'worker.js';
+      const worker=targetInfos.find(t=>t.type==='service_worker' && t.url===origin+'/'+entry);
       const page=targetInfos.find(t=>t.type==='page' && t.url.startsWith(origin+'/index.html'));
       if (!upgraded && worker && page) {await delay(500);return;}
       if (upgraded && worker && page?.title==='Wayfinder' && page.url===origin+'/index.html') {

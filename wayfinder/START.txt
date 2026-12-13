@@ -10,7 +10,8 @@ stay in memory until the agent exits. An offline demo works without a model.
 
 ON A WEBSITE OR A NEW TAB
 Click the Wayfinder toolbar icon or press Ctrl+Shift+Y. Send a prompt with Enter.
-Try "Open example.org and summarize the page." Ordinary sites open automatically.
+Describe the result you want. The agent can open sites, follow links and click
+ordinary buttons like "View" without asking you to guide each step.
 The agent sends visible text and control labels to your local model and uses
 mouse and keyboard input. Chromium shows a debugging bar. Use trusted pages.
 
@@ -23,8 +24,8 @@ in the current window. Save any unsaved work before requesting a close.
 
 Run in background is on by default. Leave the task tabs open. You can minimize
 Wayfinder, close the panel, or use another tab. Open the panel on any tab to
-check progress. Typing and uncertain clicks require approval. Handle purchases,
-account changes and sending yourself. Check each action before allowing it.
+check progress. Review typing, searches and changes to settings. Handle
+purchases, account changes and sending yourself. Use trusted websites.
 Clicking, typing or scrolling in the task page pauses control. Use Pause, Resume
 or Stop in the panel. Closing the last task tab ends its live conversation.
 

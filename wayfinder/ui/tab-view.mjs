@@ -3,7 +3,7 @@
 export function tabView(request) {
   const compact=(value,n=120)=>String(value||'').replace(/\s+/g,' ').trim().slice(0,n);
   const redact=s=>s.replace(/\b(?:sk-[a-z0-9_-]{15,}|gh[pousr]_[a-z0-9_]{16,}|bearer\s+\S+|(?:\d[ -]?){13,19})\b/gi,'[hidden]');
-  const selector='a[href],button,summary,input,textarea,select,[contenteditable="true"],[contenteditable=""],[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="option"],[role="checkbox"],[role="switch"],[role="combobox"],[role="searchbox"],[role="textbox"],[aria-expanded],[tabindex]:not([tabindex="-1"])';
+  const selector='a[href],button,summary,input,textarea,select,[onclick]:not(a[href] *,button *,label *,[role="button"] *),[contenteditable="true"],[contenteditable=""],[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="option"],[role="checkbox"],[role="switch"],[role="combobox"],[role="searchbox"],[role="textbox"],[aria-expanded],[tabindex]:not([tabindex="-1"])';
   const secret=/(?:password|phone|telephone|e-mail|email|secret|address|credit.?card|card.?number|cardholder|expir|cvv|cvc|iban|routing.?number|ssn|passport|access.?token|api.?key|private.?key|authenticat|payment|security.?code|one.?time|passcode|verification.?code|2fa|otp|captcha|cc-|username|date.?of.?birth|birthdate|\bpin\b)/i;
   const state=globalThis.wayfinderSession;
   const stale={status:'stale'};
@@ -51,14 +51,22 @@ export function tabView(request) {
     const type=(node.getAttribute('type')||'').toLowerCase();
     const editable=(tag==='input' && ['','text','search','url','tel','email'].includes(type)) ||
       tag==='textarea' || node.isContentEditable;
-    const role=compact(node.getAttribute('role') || (tag==='a'?'link':editable?'textbox':tag==='input'?type:tag),36);
+    const role=compact(node.getAttribute('role') || (tag==='a'?'link':editable?'textbox':tag==='input'?type:
+      node.hasAttribute('onclick')?'button':tag),36);
     const attr=node.getAttribute.bind(node);
     const named=(attr('aria-labelledby')||'').split(/\s+/).slice(0,4)
       .map(id=>labelText(node.getRootNode().getElementById?.(id))).join(' ').trim();
-    const label=attr('aria-label') || named || labelText(node.labels?.[0]) || attr('placeholder') ||
+    // A native input button's value attribute is its printed caption.
+    // Never use the value of an editable input as a label.
+    const caption=tag==='input' && ['button','submit','reset'].includes(type)?attr('value'):'';
+    const label=attr('aria-label') || named || labelText(node.labels?.[0]) || caption || attr('placeholder') ||
       (editable?'':labelText(node)) || attr('title') || node.querySelector('img')?.alt || attr('name') || role;
     const name=redact(compact(label));
-    const intent=compact([type,attr('name'),attr('autocomplete'),attr('id'),attr('aria-label'),attr('title'),attr('placeholder')].join(' '),320);
+    const dialog=/^(?:yes|ok|okay|continue|proceed|next|finish|done)$/i.test(name)?
+      node.closest('dialog,[role="dialog"],[role="alertdialog"]'):null;
+    const context=dialog && (dialog.getAttribute('aria-label') || labelText(dialog.querySelector('h1,h2,h3,[role="heading"]')));
+    const intent=compact([type,attr('name'),attr('autocomplete'),attr('id'),attr('data-action'),caption,
+      context,attr('aria-label'),attr('title'),attr('placeholder')].join(' '),400);
     if (['password','file','hidden','date','datetime-local','time','month','week','number','tel','email','color'].includes(type) ||
         secret.test([intent,editable?label:''].join(' ')) ||
         (editable && node.closest('form')?.querySelector('input[type=password],input[autocomplete^="cc-"]'))) return;
@@ -71,14 +79,29 @@ export function tabView(request) {
     }
     const privateForm=!!form && Array.from(form.elements).some(el=>
       ['password','file','tel','email'].includes(el.type) || secret.test(el.getAttribute('autocomplete')||''));
+    const formHasInput=!!form && !editable && Array.from(form.elements).some(el=>
+      (el.localName==='textarea' || (el.localName==='input' && ['text','url','search','number'].includes(el.type))) && !!el.value);
     const search=type==='search' || role==='searchbox' ||
       !!node.closest('[role=search]') || /\bsearch\b/i.test(name+' '+intent);
-    let href=tag==='a'?node.href:null;
+    const handler=attr('onclick')?.trim();
+    // Keep handler text and form values in the isolated world. Only flags
+    // describing potential side effects go to the local click policy.
+    const handlerWords=handler?.replace(/\bclassList\s*\.\s*remove\b/g,'').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]/g,' ');
+    const writes=/^(?:post|put|patch|delete)$/i.test(attr('data-method')||attr('data-turbo-method')||'') ||
+      node.matches('[data-confirm],[hx-post],[hx-put],[hx-patch],[hx-delete]') ||
+      (!!handlerWords && /\b(?:submit|send|share|buy|purchase|place order|checkout|add to cart|delete|post|put|patch|pay|remove|save|publish|upload|subscribe|unsubscribe|authorize|transfer|withdraw|log ?out|sign ?out|approve|confirm|redeem)\b/i.test(handlerWords));
+    let href=tag==='a' && node.hasAttribute('href')?node.href:null;
     let target=tag==='a'?(node.target||document.querySelector('base[target]')?.target||''):'';
+    // Links styled as buttons often use a fragment or a literal no-op.
+    // Deliver a real pointer click so the page's own listener receives it.
+    if (typeof href==='string') {
+      const raw=attr('href').trim();
+      if (/^javascript:\s*(?:void\s*\(\s*0\s*\))?\s*;?$/i.test(raw) ||
+          ((!raw || raw==='#' || raw==='#!') && href.split('#')[0]===location.href.split('#')[0])) href=null;
+    }
     // Some sites use a button for a link. Accept only a single, literal
     // window.open call and navigate directly, without executing its script.
     if (!form && (tag==='button'||tag==='a')) {
-      const handler=attr('onclick')?.trim();
       const popup=handler?.match(/^(?:return\s+)?window\.open\(\s*(["'])([^"'\\\s]+)\1(?:\s*,\s*["']_blank["'](?:\s*,\s*["'](?:noopener|noreferrer|noopener,noreferrer)["'])?)?\s*\)\s*;?(?:\s*return\s+false\s*;?)?$/i);
       if (popup) {
         try {href=new URL(popup[2],document.baseURI).href;target='_blank';}
@@ -90,8 +113,9 @@ export function tabView(request) {
     const expanded=attr('aria-expanded') ?? (tag==='summary'?String(!!node.parentElement?.open):undefined);
     return {role,name,x,y,href:typeof href==='string'?href:null,intent,editable:editable && !node.readOnly,
       currentPage:typeof href==='string' && href===location.href && !location.hash,
-      formURL,privateForm,formTarget:form && (attr('formtarget')||form.getAttribute('target')),
-      search,filled,expanded,expands:expanded!==undefined,checked:node.checked ?? attr('aria-checked') ?? undefined,
+      formURL,privateForm,formHasInput,writes,formTarget:form && (attr('formtarget')||form.getAttribute('target')),
+      search,filled,expanded,expands:expanded!==undefined,toggle:node.hasAttribute('aria-pressed'),
+      checked:['checkbox','radio'].includes(type)?node.checked:attr('aria-checked') ?? undefined,
       download:node.hasAttribute('download'),custom:node.hasAttribute('onclick')||node.hasAttribute('ping'),newTab,
       submit:!!form && ['submit','reset','image'].includes(node.type),inForm:!!form};
   }
@@ -150,7 +174,7 @@ export function tabView(request) {
           if (!info) continue;
           const id=controls.length+1;
           controls.push({...info,id});
-          current.controls.push({node,info});
+          current.controls.push({node,info,handler:node.getAttribute('onclick')});
         } else if (length<6500 && node.parentElement && !node.parentElement.isContentEditable &&
             !node.parentElement.closest(privateText)) {
           const closed=node.parentElement.closest('details:not([open])');
@@ -180,7 +204,7 @@ export function tabView(request) {
   let point={x:Math.round(innerWidth*.5),y:Math.round(innerHeight*.55)};
   if (request.id!=null) {
     const item=state.controls[request.id-1];
-    if (!item) return stale;
+    if (!item || item.handler!==item.node.getAttribute('onclick')) return stale;
     const info=describe(item.node);
     // Panel open/close can reflow the tab. Relocate the same DOM node only
     // before moving the pointer, then demand an exact match at mouse-down.

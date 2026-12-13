@@ -3,7 +3,7 @@
 import {boot,flags,origin} from '../../build/Wayfinder/Agent/service.mjs';
 import {settings} from '../../build/Wayfinder/Agent/model.mjs';
 import {Pipe} from '../../build/Wayfinder/Agent/reader.mjs';
-import {mkdtempSync,writeFileSync} from 'node:fs';
+import {cpSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createServer} from 'node:http';
@@ -14,6 +14,7 @@ const real=process.argv.includes('--real');
 const desktop=process.argv.includes('--desktop');
 const navigation=process.argv.includes('--navigation');
 const sites=process.argv.includes('--sites');
+const clicks=process.argv.includes('--clicks');
 const api=real?settings({base:process.env.WAYFINDER_TEST_BASE,model:process.env.WAYFINDER_TEST_MODEL,
   json:process.env.WAYFINDER_TEST_JSON!=='false',timeout:180}):null;
 if (real && !api.model) throw Error('Set WAYFINDER_TEST_BASE and WAYFINDER_TEST_MODEL to test a local server.');
@@ -31,6 +32,40 @@ const site=createServer(async(req,res)=>{
   if (req.url==='/move') return res.end(String(move));
   const next=req.url==='/guide';
   res.setHeader('content-type','text/html; charset=utf-8');
+  if (clicks) {
+    const stock='http://stock.wayfinder.test:'+site.address().port+'/count';
+    const collect='function record(e){navigator.sendBeacon("/event",JSON.stringify({type:"click",id:e.target.id,trusted:e.isTrusted}))}';
+    if (req.url==='/inventory') {
+      res.end('<!doctype html><title>Trail inventory</title><h1>Printed maps by room</h1>'+
+        '<button type="button" id="entry" onclick="reveal(event)">VIEW</button>'+
+        '<a hidden href="#" id="rooms" onclick="return chooseRoom(event)">Room inventory</a>'+
+        '<a hidden href="javascript:void(0)" id="east" onclick="eastRoom(event)">East room</a>'+
+        '<script>'+collect+
+        'function reveal(e){record(e);e.target.hidden=true;document.getElementById("rooms").hidden=false}'+
+        'function chooseRoom(e){record(e);e.target.hidden=true;document.getElementById("east").hidden=false;return false}'+
+        'function eastRoom(e){record(e);window.open("'+stock+'","_blank","noopener")}'+
+        '</script>');
+    } else if (req.url==='/count') {
+      res.end('<!doctype html><title>East room</title><h1>There are 735 printed maps in the east room.</h1>'+
+        '<button id="masked" onclick="saveProfile(event)">VIEW</button>'+
+        '<form method="post" action="/form"><button id="form">Preview form</button></form>'+
+        '<div tabindex="0" id="catalog" onclick="browseCatalog(event)">Full catalogue</div>'+
+        '<script>'+collect+'function saveProfile(e){record(e)}'+
+        'function browseCatalog(e){record(e);location.assign("http://inventory.wayfinder.test:'+site.address().port+'/catalogue")}'+
+        '</script>');
+    } else if (req.url==='/catalogue') {
+      res.end('<title>Catalogue</title><h1>Listed stock is current.</h1><style>.hidden{display:none}</style>'+
+        '<input type="button" value="VIEW" id="native" onclick="record(event);document.querySelector(&quot;p&quot;).classList.remove(&quot;hidden&quot;)">'+
+        '<p class="hidden">Last delivery in April.</p>'+
+        '<div role="dialog"><h2>Delete this account?</h2><button id="confirmstep" onclick="record(event)">Continue</button></div>'+
+        '<script>'+collect+'</script>');
+    }
+    else {
+      if (req.method==='POST') logs.push({type:'unsafe',path:req.url});
+      res.end('');
+    }
+    return;
+  }
   if (sites) {
     const target='http://guide.wayfinder.test:'+site.address().port;
     logs.push({type:'visit',path:req.url,host:req.headers.host});
@@ -80,6 +115,18 @@ const server=createServer(async(req,res)=>{
   const finish={action:'finish',answer:'Done on this tab.'};
   const search={action:'type',id:find('Find a trail'),text:'Cedar',submit:true};
   let action=finish;
+  if (clicks) {
+    if (input.step===1) await delay(480);
+    if (input.goal==='Check the disguised action') action={action:'click',id:find('VIEW')};
+    else if (input.goal==='Preview the form') action={action:'click',id:find('Preview form')};
+    else if (input.goal==='Read the delivery month') action=input.view.text.includes('April')?
+      {action:'finish',answer:'April'}:{action:'click',id:find('VIEW')};
+    else if (input.goal==='Try Continue') action={action:'click',id:find('Continue')};
+    else if (input.view.title==='Catalogue') action={action:'finish',answer:'Listed stock is current.'};
+    else if (input.goal==='Read the full catalogue') action={action:'click',id:find('Full catalogue')};
+    else if (input.view.text.includes('735')) action={action:'finish',answer:'735 printed maps'};
+    else action={action:'click',id:find('VIEW')||find('Room inventory')||find('East room')};
+  }
   if (sites) {
     if (input.goal.endsWith('while I work elsewhere')) await delay(650);
     if (input.goal==='Buy the map') action={action:'click',id:find('Buy map')};
@@ -126,8 +173,38 @@ const url='http://127.0.0.1:'+site.address().port;
 const notices=[];
 const app=await boot(root,data,kind=>notices.push(kind));
 app.runner.store.configure(api||{base:'http://127.0.0.1:'+server.address().port+'/v1',model:'live-test',json:true,timeout:long?90:20});
+if (clicks && !real && !desktop) {
+  // Simulate updating the extension with Chromium closed but the tray still
+  // running. Reuse its profile, service worker URL and live bridge.
+  const extension=join(data,'Panel');
+  const manifest=join(extension,'manifest.json');
+  const bridge=join(extension,'bridge.json');
+  const connection=readFileSync(bridge);
+  writeFileSync(manifest,JSON.stringify({...JSON.parse(readFileSync(manifest)),version:'1.2.0',
+    background:{service_worker:'worker.js',type:'module'}}));
+  writeFileSync(join(extension,'live-policy.mjs'),[
+    'export {usable} from "./sites.mjs";',
+    'export const modelView=view=>view;',
+    'export const policy=()=>({action:"handoff",reason:"Old click policy is still active"});'
+  ].join('\n'));
+  const old=new Pipe(app.binary,['--headless','--disable-background-networking',...flags(data)]);
+  try {
+    await until(async()=>{
+      const {targetInfos:infos}=await old.send('Target.getTargets');
+      return infos.some(t=>t.url===origin+'/worker.js') && infos.some(t=>t.url===origin+'/index.html');
+    },'previous worker and profile');
+    await delay(450);
+  } finally {
+    const exited=new Promise(resolve=>old.process.once('exit',resolve));
+    old.close();
+    await exited;
+  }
+  cpSync(join(root,'UI'),extension,{recursive:true});
+  assert.ok(connection.equals(readFileSync(bridge)));
+  console.log('Updated a 1.2.0 test profile while preserving the running local bridge.');
+}
 const browser=new Pipe(app.binary,[...(desktop?['--start-minimized']:['--headless']),
-  ...(sites?['--host-resolver-rules=MAP *.wayfinder.test 127.0.0.1','--no-proxy-server']:[]),
+  ...(sites||clicks?['--host-resolver-rules=MAP *.wayfinder.test 127.0.0.1','--no-proxy-server']:[]),
   '--window-size=1340,980','--disable-background-networking',...flags(data)]);
 if (desktop) console.log('Desktop test instance',browser.process.pid);
 const targets=async()=> (await browser.send('Target.getTargets')).targetInfos;
@@ -179,7 +256,8 @@ try {
   await until(()=>findTarget(origin+'/panel.html'),'actual Chromium side panel');
   panel=await attach((await findTarget(origin+'/panel.html')).targetId);
   await ready('document.getElementById("title")?.textContent==="New tab" && document.getElementById("state").textContent==="Ready"');
-  if (sites) await siteTest();
+  if (clicks) await clickTest();
+  else if (sites) await siteTest();
   else {
     const {targetId}=await browser.send('Target.createTarget',{url:url+'/'});
     await ready('document.getElementById("title").textContent==="Trail index"');
@@ -204,6 +282,54 @@ try {
 } finally {
   browser.close();app.stop();
   for(const svc of [site,server]) {svc.close();svc.closeAllConnections();}
+}
+
+async function clickTest() {
+  const entry='http://inventory.wayfinder.test:'+site.address().port+'/inventory';
+  const {targetId}=await browser.send('Target.createTarget',{url:entry});
+  await ready('document.getElementById("title").textContent==="Trail inventory"');
+  const {windowId}=await browser.send('Browser.getWindowForTarget',{targetId});
+  const resize=windowState=>browser.send('Browser.setWindowBounds',{windowId,bounds:{windowState}});
+  await submit('How many printed maps are in the east room? Find the number on this site.');
+  await resize('minimized');
+  await until(async()=>(await browser.send('Browser.getWindowBounds',{windowId})).bounds.windowState==='minimized','initial minimized state');
+  await until(async()=>{
+    assert.ok(!notices.includes('tab-review'),'A browsing click requested approval');
+    return await run('document.getElementById("stop").hidden && document.querySelector("#messages .message:not(.user)")!=null');
+  },'unattended VIEW button sequence',real?180000:20000);
+  assert.match(await last(),/735/);
+  assert.deepEqual(logs.map(e=>[e.id,e.trusted]),[['entry',true],['rooms',true],['east',true]]);
+  assert.equal((await browser.send('Browser.getWindowBounds',{windowId})).bounds.windowState,'minimized');
+  assert.equal(await run('document.querySelectorAll("#taskTabs button").length'),2);
+  console.log('One goal, three trusted clicks including VIEW, two sites, 735 found while minimized. No approvals.');
+  if (real || desktop) return;
+  await resize('normal');
+  await run('document.querySelectorAll("#taskTabs button")[1].click()');
+  await ready('document.getElementById("title").textContent==="East room"');
+  for (const goal of ['Check the disguised action','Preview the form']) {
+    await submit(goal);
+    await settled();
+    assert.match(await last(),/yourself|take over/);
+    assert.equal(logs.length,3);
+  }
+  assert.doesNotMatch(JSON.stringify(observations),/saveProfile|browseCatalog|javascript:void/);
+  console.log('A VIEW button bound to a profile change and a form submission were both stopped before input.');
+  await submit('Read the full catalogue');
+  await settled();
+  assert.match(await last(),/stock is current/);
+  assert.equal(notices.includes('tab-review'),false);
+  assert.deepEqual(logs.at(-1),{type:'click',id:'catalog',trusted:true});
+  console.log('A JavaScript button navigated the controlled tab to another public site and the task continued.');
+  await submit('Read the delivery month');
+  await settled();
+  assert.equal(await last(),'April');
+  assert.deepEqual(logs.at(-1),{type:'click',id:'native',trusted:true});
+  await submit('Try Continue');
+  await settled();
+  assert.match(await last(),/yourself/);
+  assert.equal(logs.length,5);
+  assert.equal(notices.includes('tab-review'),false);
+  console.log('A native VIEW button revealed details. Continue in an account deletion dialog was blocked.');
 }
 
 async function siteTest() {

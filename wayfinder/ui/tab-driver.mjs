@@ -1,5 +1,5 @@
 import {tabView} from './tab-view.mjs';
-import {usable,homeTab,home,matchesVisit} from './sites.mjs';
+import {usable,homeTab,home,matchesVisit,browseAddress} from './sites.mjs';
 
 const codes={Tab:9,Enter:13,Escape:27,PageUp:33,PageDown:34,End:35,Home:36,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40};
 const messages={
@@ -53,6 +53,18 @@ export class TabDriver {
     };
     this.event=(source,method,params)=>{
       if (source.tabId!==this.tabId || !this.attached) return;
+      // A button can navigate with location.assign instead of a link.
+      // Bind the first destination requested by the page's top frame to
+      // this actual input. A tab URL change on its own grants no access.
+      const input=this.activation;
+      if (method==='Page.frameRequestedNavigation' && input && !input.target &&
+          params.frameId===this.frame && params.disposition==='currentTab' &&
+          ['scriptInitiated','anchorClick'].includes(params.reason) &&
+          performance.now()<=input.expires && browseAddress(params.url,input.origin) &&
+          new URL(params.url).origin!==input.origin) {
+        input.target=params.url;
+        this.onVisit(input.target);
+      }
       if (method==='Page.javascriptDialogOpening') onInterrupt('The page opened a dialog. Handle it directly before resuming.');
       if (method==='Page.windowOpen') {
         if (this.onWindowOpen) this.onWindowOpen(params);
@@ -139,6 +151,7 @@ export class TabDriver {
     }
     this.world=(await this.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:this.name})).executionContextId;
     this.loader=frameTree.frame.loaderId;
+    this.frame=frameTree.frame.id;
     this.generation=crypto.randomUUID();
     this.url=tab.url;
     const view=await this.lens('snapshot');
@@ -168,13 +181,17 @@ export class TabDriver {
     let timer=setTimeout(check,350);
     return ()=>{stopped=true;clearTimeout(timer);};
   }
-  async point(id,click) {
+  armNavigation() {
+    this.activation={origin:new URL(this.url).origin,expires:performance.now()+600};
+  }
+  async point(id,click,track=false) {
     const {x,y}=await this.check({id,locate:true});
     await this.send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
     if (!click) return;
     await delay(90,this.signal);
     await this.check({id,event:'pointerdown'});
     const mouse={x,y,button:'left',clickCount:1};
+    if (track) this.armNavigation();
     await this.send('Input.dispatchMouseEvent',{...mouse,type:'mousePressed',buttons:1});
     await this.send('Input.dispatchMouseEvent',{...mouse,type:'mouseReleased',buttons:0});
     await delay(100,this.signal);
@@ -190,10 +207,11 @@ export class TabDriver {
       'The page received a press but no confirmed click. Check the result before resuming.':
       'The browser did not deliver this click. Check the page before resuming.');
   }
-  async key(id,key,typed) {
+  async key(id,key,typed,track=false) {
     await this.check({id,focus:true,event:'keydown',key,typed});
     const code=codes[key];
     const info={key,code:key,windowsVirtualKeyCode:code,nativeVirtualKeyCode:code};
+    if (track) this.armNavigation();
     await this.send('Input.dispatchKeyEvent',{...info,type:key==='Enter'?'keyDown':'rawKeyDown',
       ...(key==='Enter'?{text:'\r',unmodifiedText:'\r'}:{})});
     await this.send('Input.dispatchKeyEvent',{...info,type:'keyUp'});
@@ -232,28 +250,43 @@ export class TabDriver {
     try {
       // Never select or bring a background tab to the front.
       await chrome.tabs.update(this.tabId,{url});
-      for (let i=0;i<150;i++) {
-        await delay(150,this.signal);
-        const tab=await this.current();
-        if (tab.pendingUrl || tab.url===this.url) continue;
-        if (!matchesVisit(url,tab.url)) throw new Interrupt('The destination changed unexpectedly. Check this tab.');
-        if (tab.status==='loading' && i<50) continue;
-        if (this.startPage) {
-          this.startPage=null;
-          this.loader='new-tab';
-          await this.open(tab.url);
-        }
-        this.onVisit(null,tab.url);
-        return;
-      }
-      throw new Interrupt('The site did not finish opening. Resume after it loads.');
+      await this.arrive(url);
     } finally {
       this.onVisit(null);
     }
   }
+  async arrive(url) {
+    for (let i=0;i<150;i++) {
+      await delay(150,this.signal);
+      const tab=await this.current();
+      if (tab.pendingUrl || tab.url===this.url) continue;
+      if (!matchesVisit(url,tab.url)) throw new Interrupt('The destination changed unexpectedly. Check this tab.');
+      if (tab.status==='loading' && i<50) continue;
+      if (this.startPage) {
+        this.startPage=null;
+        this.loader='new-tab';
+        await this.open(tab.url);
+      }
+      this.onVisit(null,tab.url);
+      return;
+    }
+    throw new Interrupt('The site did not finish opening. Resume after it loads.');
+  }
   async perform(action,view) {
     if (action.navigateTo) return this.visit(action);
-    if (action.action==='click' || action.action==='hover') await this.point(action.id,action.action==='click');
+    if (action.action==='click' || (action.action==='press' && action.key==='Enter')) {
+      try {
+        if (action.action==='click') await this.point(action.id,true,true);
+        else await this.key(action.id,action.key,undefined,true);
+        if (!this.popupPending) await delay(540,this.signal);
+        if (this.activation?.target) await this.arrive(this.activation.target);
+      } finally {
+        if (this.activation?.target) this.onVisit(null);
+        this.activation=null;
+      }
+      return;
+    }
+    if (action.action==='hover') await this.point(action.id,false);
     else if (action.action==='type') await this.type(action);
     else if (action.action==='press') await this.key(action.id,action.key);
     else if (action.action==='scroll') {

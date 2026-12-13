@@ -25,7 +25,7 @@ The optional bearer key stays in agent memory. Re-enter it after exiting the tra
 <img align="right" width="258" src="agent-panel.png" alt="Wayfinder agent on a local test site with Run in background enabled">
 
 1. On a website or new tab, click the **Wayfinder** toolbar button or press **Ctrl+Shift+Y**. A new profile starts with the button pinned. If you cannot see it, pin Wayfinder in Chromium's Extensions menu or right-click the page and choose **Open Wayfinder agent**.
-2. Enter a prompt such as “Open the trail guide, expand More details, and tell me what a map costs.” Press **Enter** to send. Use **Shift+Enter** for a new line. The panel shows the target site, steps taken and the result.
+2. Describe the outcome, such as “Find out how much a printed map costs.” Press **Enter** to send. Use **Shift+Enter** for a new line. The agent chooses controls using visible page text. The panel shows the target site, steps taken and the result.
 3. Leave **Run in background** checked to use another tab or app, close the panel, or minimize Wayfinder. Leave the task tab open. Reopen the panel on any tab to check progress. **Go to tab** returns to the task. **Stop** works from the other tab too. The toolbar badge shows the number of active tasks, an exclamation mark for attention, or a check for an unread result.
 4. If you want the agent to work only while you watch, uncheck **Run in background** before sending. Leaving the tab, switching windows or closing the panel then pauses the run. Click, type or scroll on the controlled page to take over. **Pause** and **Resume** keep the goal and read the page again. **Stop** ends the run. Chromium also shows a debugging bar with its own cancel control.
 
@@ -38,9 +38,9 @@ After a navigation in the background, the driver can emulate focus inside the ta
 | What the agent encounters | What happens |
 | --- | --- |
 | A public site named in your prompt or a visible, ordinary link | The agent opens it automatically, including across sites. It follows new-tab links and can revisit the original tab. |
-| Visible text, scrolling or disclosure controls | The agent can read or act and observe the result on its next step. |
+| Ordinary buttons, menus, tabs and other browsing controls | The agent clicks automatically, including on site-specific labels like “VIEW” and JavaScript controls. It reads the result before choosing its next step. |
 | An explicit request to close a tab | Wayfinder resolves the target locally and closes it without another prompt. |
-| Typing or uncertain controls | A review card shows the requested step. **Allow once** permits that step only. **Decline** ends it without sending the proposed input. A site can read text as it is entered. |
+| Typing, submitting searches, changing selections or settings, or controls that may share existing form data | A review card explains the effect. **Allow once** permits that step only. **Decline** ends it without sending the proposed input. A site can read text as it is entered. |
 | Recognized payments, sign-in, private links, sending, uploads or account changes | The agent asks you to handle the action yourself. |
 | A timeout, changed target, suspended tab, dialog, manual takeover or lost connection | The run pauses. Check the page before resuming. Input already delivered cannot be undone. |
 
@@ -121,6 +121,8 @@ The script verifies SHA-256 pins on the [Windows engine archive](https://github.
 
 The normal path uses the prebuilt upstream engine and ungoogled-chromium's `--custom-ntp` flag with a bundled Manifest V3 extension. This path does not recompile Chromium. Browser chrome and the taskbar may display the upstream Chromium name.
 
+For a new release, bump the version in `ui/manifest.json` and rename the worker entry file to `worker-<version>.js`. Update the manifest’s `background.service_worker` to match. A fresh entry URL prevents existing profiles from reusing cached click rules after an upgrade.
+
 ## Optional native engine
 
 The fork also registers [a Windows-only patch](../patches/extra/ungoogled-chromium/wayfinder-workspace.patch) in `patches/series`. With `--wayfinder`, a native build routes `chrome://wayfinder/` and ordinary new tabs to the workspace. The patch leaves private profiles alone and defers to existing new-tab policies. It uses the normal extension loader. The native path requires a full Chromium toolchain and is separate from the tested portable package.
@@ -155,6 +157,7 @@ After building the standard distribution, run the following commands from the re
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/upgrade.mjs --previous
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --long
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --sites
+.\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --clicks
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/endurance.mjs
 ```
 
@@ -164,6 +167,8 @@ The upgrade test installs a previous-version extension fixture and checks the wo
 
 The `--sites` test maps two synthetic hostnames to a local HTTP server. It checks cross-site navigation, target and script-created tabs, switching back, background focus, requested closes and rejection of an unsolicited close. It also keeps an unrelated active tab out of the test model's context.
 
+The `--clicks` test upgrades a disposable 1.2.0 profile with the tray connection still active, then gives the agent a single inventory question. It must click “VIEW”, reveal room choices and find the answer in another tab while minimized. The fixture also checks a same-tab script navigation, a native input button, a disguised profile change, a form submission and a destructive confirmation dialog. With `--real` or `--desktop`, only the inventory question runs.
+
 To repeat the search and unattended navigation with a real local chat model, use an unauthenticated loopback test server. Only synthetic data is used. Replace the model ID and API base below with values for that server.
 
 ```powershell
@@ -171,6 +176,7 @@ $env:WAYFINDER_TEST_BASE = 'http://127.0.0.1:1234/v1'
 $env:WAYFINDER_TEST_MODEL = 'your-model-id'
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --real
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --real --sites
+.\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --real --clicks --desktop
 ```
 
 Append `--desktop` to the last command to test a separate Windows Chromium window in its minimized state. The default test mode is headless. Use `--desktop --navigation` in place of `--real` to verify the same Windows input sequence using a deterministic local test server.

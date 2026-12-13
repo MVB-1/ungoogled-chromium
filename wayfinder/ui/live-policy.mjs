@@ -4,7 +4,18 @@ export {usable};
 // A live plan can select a control or a site from the user's request. It
 // cannot supply coordinates, selectors, arbitrary key sequences or scripts.
 const sensitive = /\b(?:sign\s*(?:in|up|out)|log\s*(?:in|out)|authenticate|password|passcode|captcha|verify|credit card|billing|cvv|checkout|pay(?:ment)?|purchase|place order|buy|add to (?:cart|bag)|subscribe|unsubscribe|book now|donate|transfer|delete|remove|archive|report|block|post|publish|send|share|upload|download|install|attach|accept|allow|authorize|confirm|agree|join|follow|like|invite|submit|save|apply changes|create account|connect wallet|reset|revoke|redeem)\b/i;
-const simple = /^(?:next(?: page)?|prev(?:ious)?(?: page)?|first page|last page|read more|show (?:more|less|details)|load more|more results|expand|collapse|menu|open menu|close menu|details|table of contents|search|open search|view details|filters?|sort by|magnify|zoom (?:in|out))$/i;
+// A site can use arbitrary labels and JavaScript for ordinary browsing.
+// Review an input for a specific effect, never for an unfamiliar label.
+const mutation=/\b(?:register|sign contract|approve|reject|unsubscribe|unfollow|unlike|vote|repost|retweet|resend|erase|discard|withdraw|deposit|charge|refund|place bid|order now|start trial|upgrade plan|renew|cancel (?:order|subscription|booking)|claim reward|grant access|enable notifications|add (?:payment|friend)|update (?:profile|account|settings)|change (?:email|plan)|mark as (?:read|unread)|opt (?:in|out))\b/i;
+const choices=new Set(['checkbox','radio','switch','slider','option','select','listbox','menuitemcheckbox','menuitemradio','spinbutton']);
+function clickReview(c) {
+  if (c.toggle || c.checked!==undefined || choices.has(c.role))
+    return 'This control changes a selection or setting that the site may save.';
+  if (c.submit || (c.search && c.inForm && !c.editable))
+    return 'The site can receive the current search terms.';
+  if (c.inForm && !c.editable && c.formHasInput)
+    return 'This form already contains information that the site could receive.';
+}
 const keys = new Set(['Tab','Enter','Escape','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageDown','PageUp','Home','End']);
 const pageKeys = new Set(['PageDown','PageUp','Home','End']);
 const clean = (x,n=250) => typeof x==='string'?x.trim().slice(0,n):'';
@@ -54,7 +65,7 @@ export function policy(proposal, view, goal='', startCounter=1) {
     return handoff('This control requires you to take over. No input was sent.');
   const submits=c.submit || (action==='press' && proposal.key==='Enter' && c.inForm) ||
     (action==='type' && proposal.submit===true);
-  if (c.privateForm && (c.editable || submits))
+  if (c.privateForm && (c.editable || submits || !c.href))
     return handoff('This form includes personal or sign-in fields. Handle it directly.');
   if (submits && ((c.formURL && !usable(c.formURL)) || (c.formTarget && c.formTarget!=='_self')))
     return handoff('This form has a separate destination. Handle it directly.');
@@ -70,7 +81,7 @@ export function policy(proposal, view, goal='', startCounter=1) {
     catch {return handoff('Check this form yourself.');}
   }
   const intent=[c.name,c.intent,path].join(' ').normalize('NFKC').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[-_]/g,' ');
-  if (sensitive.test(intent))
+  if (sensitive.test(intent) || mutation.test(intent) || c.writes)
     return handoff('Handle “'+label+'” yourself. I stopped before any input on this control.');
   if (action==='hover') return {...item,label:'Hover over “'+label+'”'};
   if (action==='type') {
@@ -108,12 +119,9 @@ export function policy(proposal, view, goal='', startCounter=1) {
   const navigation=!!href && !c.submit && !c.editable;
   const newTab=navigation && !!separate;
   const direct=navigation && (newTab || href.origin!==view.origin || c.custom || c.inForm);
-  const disclosure=!href && !c.custom && !c.inForm && !c.submit && (c.role==='summary' || c.expands);
-  const passive=navigation || disclosure || (!c.custom && !c.inForm && !c.submit && !href && simple.test(label)) ||
-    (c.search && c.editable && !c.custom && !c.filled);
-  return {...item,label:(direct?'Open':verb)+' “'+label+'”'+(newTab?' in a new tab':''),review:!passive,newTab,
-    navigateTo:direct?href.href:undefined,destination:href?.origin||formDestination,
-    explanation:'Review this control first. The page may change or submit information.'};
+  const explanation=direct?undefined:clickReview(c);
+  return {...item,label:(direct?'Open':verb)+' “'+label+'”'+(newTab?' in a new tab':''),review:!!explanation,newTab,
+    navigateTo:direct?href.href:undefined,destination:href?.origin||formDestination,explanation};
 }
 
 export function modelView(view) {
