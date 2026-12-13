@@ -18,6 +18,7 @@
   <aside>
     <div class="brand"><img src="icon.png" alt="">Wayfinder</div>
     <button class="primary new" data-new><i data-icon="plus"></i>New task <kbd>Alt N</kbd></button>
+    <button class="outline live" data-live><i data-icon="activity"></i><span id="liveLabel">Open agent</span><kbd>Ctrl ⇧ Y</kbd></button>
     <div class="caption history">Tasks <span id="total"></span><button id="filter" title="Filter tasks" aria-label="Filter tasks" data-icon="filter" class="icon"></button></div>
     <select id="filters" aria-label="Show tasks" hidden>
       <option value="all">All tasks</option><option value="active">In progress</option><option value="attention">Need attention</option><option value="complete">Completed</option>
@@ -39,7 +40,7 @@
           <label class="sr" for="goal">Task instructions</label>
           <textarea id="goal" placeholder="Give the agent a task…" maxlength="4000" rows="3" required></textarea>
           <div id="sourcesBox" class="extra" hidden>
-            <div class="row"><label class="grow" for="urls">Starting pages</label><button id="currentTab" type="button" class="outline" hidden>Use current tab</button></div>
+            <label for="urls">Starting pages</label>
             <textarea id="urls" placeholder="https://example.org/  ·  One public URL per line" rows="2" maxlength="16384"></textarea>
             <small>Up to 8 public HTTPS pages. The agent can follow their links. Leave out private or signed URLs.</small>
             <label class="check watch"><input id="watch" type="checkbox">Monitor one page for text changes</label>
@@ -111,8 +112,10 @@
     <div class="dialogHeader"><h2>How it works</h2><button class="icon" aria-label="Close" data-close data-icon="x"></button></div>
     <h3>Connect a model</h3><p>Start LM Studio or Ollama, open model settings and select Find models. Pick a chat model that can return JSON.</p>
     <h3>Give it a starting point</h3><p>Add public URLs or a search query, or just describe a local draft. Right-click a page or link to add its address. The reader skips page scripts and never uses your signed-in cookies. For a page that requires JavaScript, select the relevant text and use the right-click menu to prepare a local summary.</p>
-    <h3>Let the task run</h3><p>Close the window and Wayfinder keeps working in the system tray while the PC is awake. To stop it, use the tray menu. Reopening Wayfinder resumes unfinished work within its time limit.</p>
-    <h3>You stay in control</h3><p>Check Activity and Sources to verify results. The agent cannot submit forms, pay, post, or send messages. It pauses for you to handle those steps. Review any suggested search before sharing it.</p>
+    <h3>Work in your current tab</h3><p>Press the Wayfinder toolbar button or Ctrl+Shift+Y on a website. Send a prompt to let the agent read visible text, click, scroll and use the keyboard. Chromium shows a debugging bar while connected. Cancel there or press Stop in the panel to take over.</p>
+    <h3>Keep working in the background</h3><p>Leave Run in background on to switch tabs, close the panel or minimize the browser. Keep the task tab open. The agent directs input only to that tab. Open the panel from any tab to check progress. You approve typing and handle sensitive actions yourself.</p>
+    <h3>Leave a research task running</h3><p>Tasks started in this workspace keep working in the system tray while the PC is awake, even with all windows closed. Reopening Wayfinder resumes unfinished research within its time limit.</p>
+    <h3>You stay in control</h3><p>Check Activity and Sources to verify results. Review proposed text and searches before sharing them. Handle purchases, account changes and sending messages yourself.</p>
     <p>Open the side panel with <kbd>Ctrl Shift Y</kbd>. Start a new task with <kbd>Alt N</kbd>.</p>
     <div class="footer"><button class="primary" data-close>Got it</button></div>
   </dialog>

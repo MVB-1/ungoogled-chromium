@@ -1,0 +1,91 @@
+import {modelView,policy} from './live-policy.mjs';
+import {Interrupt,delay} from './tab-driver.mjs';
+
+// Only retry a model decision. Never repeat an input whose outcome is uncertain.
+async function decision(propose,input,signal,driver,progress) {
+  for (let attempt=0;;attempt++) {
+    try {return await propose(input,signal);}
+    catch (error) {
+      signal.throwIfAborted();
+      if (!error.retryable || attempt>=3) throw error;
+      const seconds=5*2**attempt;
+      progress('retry','Retrying the local model in '+seconds+' seconds');
+      await delay(seconds*1000,signal);
+      await driver.check();
+      progress('think','Choosing the next step');
+    }
+  }
+}
+
+export async function runLive({driver,tab,stepLimit,base,model,session,propose,review,progress,signal}) {
+  let invalid=0, repeat='', repeats=0, lastQuery, duplicate=0;
+  await driver.open(tab.url);
+  for (let step=0;step<stepLimit;step++) {
+    signal.throwIfAborted();
+    const current=await driver.current();
+    if (new URL(current.url).origin!==session.origin)
+      throw new Interrupt('You reached another site. Send a new prompt to work there.');
+    progress('observe','Reading the visible page');
+    const view=await driver.snapshot();
+    if (view.origin!==session.origin) throw new Interrupt('The site changed. Check this tab before continuing.');
+    const stopWatching=driver.watch();
+    let a;
+    try {
+      progress('think','Choosing the next step');
+      const input={base,model,goal:session.goal,step:++session.step,view:modelView(view),
+        memory:session.memory,history:session.history.slice(-12)};
+      const proposed=await decision(propose,input,signal,driver,progress);
+      signal.throwIfAborted();
+      await driver.check();
+      a=policy(proposed,view);
+      if (a.action==='invalid') {
+        if (++invalid>=3) throw new Interrupt('The model did not choose a valid control. Try a more specific instruction.');
+        session.history.push('Rejected. '+a.reason);
+        continue;
+      }
+      invalid=0;
+      if (a.action==='handoff') return {kind:'handoff',message:a.reason};
+      if (a.action==='finish') return {kind:'answer',message:a.answer};
+      const control=view.controls.find(c=>c.id===a.id);
+      const searchSubmit=(a.action==='type' && a.submit) || (control?.search &&
+        ((a.action==='press' && a.key==='Enter') ||
+         (a.action==='click' && (control.submit || (control.inForm && control.role==='button')))));
+      // A combined type + Enter followed by Enter or a click on Search is
+      // still the same submission, even after the page visibly changes.
+      if (searchSubmit && session.searchSent && (a.action!=='type' || a.text===lastQuery)) {
+        if (++duplicate>1) throw new Interrupt('This search was already submitted. I stopped before sending it again.');
+        session.history.push('Search already submitted. Do not press Enter or click Search again. Read the results, wait, or finish.');
+        continue;
+      }
+      const fingerprint=[a.label,view.title,view.text.slice(0,1200),view.focused,view.scrollTop,view.scroll.above,view.scroll.below].join('|');
+      if (fingerprint===repeat && a.action!=='wait') {
+        if (++repeats>=2 || a.review) throw new Interrupt('The same step was requested again without a visible change. Check the page.');
+        session.history.push('The previous action did not visibly change the page. Choose a different action or finish.');
+        continue;
+      }
+      repeat=fingerprint;
+      repeats=0;
+      if (a.review) {
+        progress('review','Waiting for you');
+        const decision=await review(a,session.origin,signal);
+        signal.throwIfAborted();
+        if (!decision) return {kind:'handoff',message:'Declined. I left this step to you.'};
+      }
+      await driver.check();
+      if (a.action==='type') {
+        lastQuery=a.text;
+        session.searchSent=false;
+        duplicate=0;
+      }
+      if (searchSubmit) session.searchSent=true;
+      if (typeof proposed.memory==='string') session.memory=proposed.memory.slice(0,1600);
+    } finally { stopWatching(); }
+    signal.throwIfAborted();
+    progress('input',a.label);
+    await driver.perform(a,view);
+    session.history.push('Input delivered: '+a.label+(session.searchSent?' (Search submitted. Read the results. Do not submit it again.)':''));
+    session.history=session.history.slice(-12);
+    progress('done',a.label);
+  }
+  throw new Interrupt('Reached the live step limit. Resume for another set of steps.');
+}

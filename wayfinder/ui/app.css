@@ -145,7 +145,10 @@ label small{margin-left:6px}
 .presets button{font-size:13px;padding:6px 12px}
 #testReport{margin:9px 0;color:var(--accent);overflow-wrap:anywhere}
 #choices{margin-top:10px}
-#currentTab{font-size:12px;padding:4px 9px}
+aside .new{margin-bottom:8px}
+aside .live{margin-bottom:18px;justify-content:flex-start;gap:10px;padding:9px 15px;background:#ffffff70}
+.live kbd{margin-left:auto;color:var(--muted)}
+.live.attention{color:#895018;background:#fbecd4;border-color:#e2c798}
 #testReport.error{color:#9d391d}
 #forget{padding:4px 0;font-size:12px}
 details{padding:8px 0}

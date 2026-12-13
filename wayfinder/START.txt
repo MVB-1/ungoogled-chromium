@@ -8,17 +8,26 @@ Ollama (11434), or enter your OpenAI-compatible loopback /v1 base URL.
 Click Find models, choose a chat model, then Save settings. Optional API keys
 stay in memory until the agent exits. An offline demo works without a model.
 
-Add public HTTPS sources or a public query before starting research. The agent
-can follow links on the pages it reads. Only submit public URLs and queries.
-It reads static text without your cookies and cannot send, pay, or post.
-Check results and citations. A model can make mistakes.
+ON A WEBSITE
+Click the Wayfinder toolbar icon or press Ctrl+Shift+Y. Type a prompt and press
+Enter. Try "Open the guide and find the price of a map." The agent sends visible
+text and control labels to your local model and uses mouse and keyboard input
+in this tab. Chromium shows a debugging bar during control. Use trusted pages.
 
-Ctrl+Shift+Y opens the side panel. Right-click an HTTPS page or link to use it
-as a starting source. You can use the address bar for ordinary browsing.
+Run in background is on by default. Leave the task tab open. You can minimize
+Wayfinder, close the panel, or use another tab. Open the panel on any tab to
+check progress. Typing and uncertain clicks require approval. Handle purchases,
+account changes and sending yourself. Check each action before allowing it.
+Clicking, typing or scrolling in the task page pauses control. Use Pause, Resume
+or Stop in the panel. A closed tab loses its live task and conversation.
 
-Tasks keep running in the system tray when you close the browser. Keep your
-computer awake and the model running. To stop the runner, right-click its tray
-icon. Open Wayfinder.exe again to recover unfinished work before its time limit.
+FOR LONG RESEARCH OR MONITORING
+Press Ctrl+T for the workspace. Provide public HTTPS sources or a public query.
+Right-click a page or link to use it as a source. The separate research reader
+reads static text without your cookies. Check all results and citations.
+These tasks keep running in the system tray even with all browser windows closed.
+Keep the computer awake and the model running. Right-click the tray icon to exit.
+Open Wayfinder.exe again to recover saved research before its time limit.
 Local settings, saved text, tasks and profile are in %LOCALAPPDATA%\Wayfinder.
 
 This build has no automatic updater. Check for new engine builds regularly.

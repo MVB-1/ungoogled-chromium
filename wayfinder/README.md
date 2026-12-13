@@ -1,6 +1,6 @@
 # Wayfinder
 
-Wayfinder runs research and drafting tasks inside a Windows distribution of ungoogled-chromium. It has a new-tab workspace, a side panel, and a separate tray agent. It does not need a cloud account.
+Wayfinder combines an agent for your current tab with a tray agent for research and monitoring. Both use a local chat model in a Windows distribution of ungoogled-chromium. Neither requires a cloud account.
 
 ## Run the browser
 
@@ -18,7 +18,35 @@ The connection uses `GET /v1/models` for discovery and non-streaming `POST /v1/c
 
 The optional bearer key stays in agent memory. Re-enter it after exiting the tray or restarting the agent. The configured model and endpoint apply to subsequent steps of all tasks. Use a trusted local model server that keeps inference on your machine.
 
-## Give the agent a task
+## Put an agent to work in a browser tab
+
+<img align="right" width="258" src="agent-panel.png" alt="Wayfinder agent on a local test site with Run in background enabled">
+
+1. Open a website and click the **Wayfinder** toolbar button or press **Ctrl+Shift+Y**. A new profile starts with the button pinned. If you cannot see it, pin Wayfinder in Chromium's Extensions menu or right-click the page and choose **Open Wayfinder agent**.
+2. Enter a prompt such as “Open the trail guide, expand More details, and tell me what a map costs.” Press **Enter** to send. Use **Shift+Enter** for a new line. The panel shows the target site, steps taken and the result.
+3. Leave **Run in background** checked to use another tab or app, close the panel, or minimize Wayfinder. Leave the task tab open. Reopen the panel on any tab to check progress. **Go to tab** returns to the task. **Stop** works from the other tab too. The toolbar badge shows the number of active tasks, an exclamation mark for attention, or a check for an unread result.
+4. If you want the agent to work only while you watch, uncheck **Run in background** before sending. Leaving the tab, switching windows or closing the panel then pauses the run. Click, type or scroll on the controlled page to take over. **Pause** and **Resume** keep the goal and read the page again. **Stop** ends the run. Chromium also shows a debugging bar with its own cancel control.
+
+The [extension service worker](ui/live-worker.mjs) owns the job independently of the panel. It uses [Chromium's debugger API](https://developer.chrome.com/docs/extensions/reference/api/debugger) on the chosen tab for mouse movement, clicks, wheel input, text insertion and a small set of keys. It does not use the desktop cursor, Windows keystroke injection, the clipboard or a remote debugging port. An [active debugger session](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle#chrome_118) keeps the worker running. The PC must stay awake and the tray and local inference server must stay available.
+
+After a navigation in the background, the driver can emulate focus inside the target renderer so the newly loaded document can receive input. The site may then consider itself visible. This operation does not activate its tab or restore the Windows window. The driver checks mouse delivery against a trusted page event or navigation and pauses on an unconfirmed click. Sites can still open dialogs or new windows of their own.
+
+<br clear="right">
+
+| What the agent encounters | What happens |
+| --- | --- |
+| Visible text, scrolling, ordinary same-site links or disclosure controls | The agent can read or act and observe the result on its next step. |
+| Typing, uncertain controls, or a link to another site | A review card shows the requested step. **Allow once** permits that step only. **Decline** ends it without sending the proposed input. A site can read text as it is entered. |
+| Recognized payments, sign-in, private forms, sending, uploads or account changes | The agent asks you to handle the action yourself. A change of site ends the current conversation. |
+| A timeout, changed target, suspended tab, dialog, manual takeover or lost connection | The run pauses. Check the page before resuming. Input already delivered cannot be undone. |
+
+**Live tab limits.** Background runs pause after 120 steps or 24 hours. Foreground-only runs pause after 40 steps or 30 minutes. **Resume** grants another set of steps. Closing the tab or quitting Chromium ends live control. Conversation history and progress live in extension session memory, with up to 30 tab conversations. The **+** button clears the current conversation. Research tasks started from the workspace have separate, durable storage.
+
+**Page access.** Opening the panel alone reads tab titles and addresses for context. On Send, the local model receives your prompt, relevant recent conversation, site origin, page title, viewport text and control labels. The agent skips form values and editable drafts when building the model view, but visible text can still contain personal information. Use trusted sites and a trusted local model. The live agent uses the tab's existing login and cookies. Its [input policy](ui/live-policy.mjs) restricts controls and checks for risky actions, but a website can attach unexpected behavior to a seemingly ordinary link, key, hover or button. Do not leave it unattended on sensitive pages.
+
+Only regular HTTP and HTTPS sites are supported. The agent uses the top frame, readable text and identifiable controls. Chromium settings, extension pages, private windows, embedded frames, protected sites, image-only content and canvas-only interfaces are outside this mode. A page observation includes up to 6,500 characters and 80 visible controls. A model can choose a control by number. It cannot supply executable code, desktop shortcuts, selectors or arbitrary coordinates.
+
+## Start research in the new-tab workspace
 
 - **Research** — Add up to eight public HTTPS addresses under **Sources**. To start from a web search, enter the exact public terms under **Search**. Starting the task sends those terms to DuckDuckGo. A new search proposed by the model pauses for a decision. You can decline and continue with existing material.
 - **Monitor** — Select **Watch a page**, provide one public page, set the interval, and give the agent enough hours and steps. Wayfinder compares the extracted text and asks the model for a report after the first change. Open **Sources** to inspect earlier and updated excerpts. A rotating banner or timestamp can count as a change.
@@ -35,7 +63,7 @@ A useful first research task is to add `https://www.chromium.org/` as a starting
 | Alt+N | Return to the task composer in the workspace |
 | Ctrl+Enter | Start the composed task |
 
-## Unattended work
+## Unattended workspace tasks
 
 The Windows tray application starts a bundled Node runtime. Closing the visible browser leaves the agent running. Double-click the tray icon or run Wayfinder.exe to open another window. Use **Stop agent and exit tray** to stop the worker. The browser windows remain available for ordinary browsing.
 
@@ -48,7 +76,7 @@ A SQLite write-ahead log saves state before work and after each completed step. 
 ## Privacy and limits
 
 - Model endpoints are restricted to loopback. The agent UI talks to a random local port using a per-run token, exact host and extension origin. Other processes running as your Windows account may have access to profile files.
-- The browser and task database live under `%LOCALAPPDATA%\Wayfinder`. The database stores prompts, drafts, URLs, extracted text, timestamps, configuration and task history in plaintext. Keep sensitive information out of tasks. Remove a paused, completed or cancelled task with its trash button. This is a logical deletion, without a guarantee of forensic erasure.
+- The browser and task database live under `%LOCALAPPDATA%\Wayfinder`. The database stores workspace prompts, drafts, URLs, extracted text, timestamps, configuration and task history in plaintext. Live tab observations are excluded from this database. Keep sensitive information out of tasks. Remove a paused, completed or cancelled workspace task with its trash button. This is a logical deletion, without a guarantee of forensic erasure.
 - The background reader fetches public HTTPS text by GET, without your cookies, login session or referrer. It validates IPv4 addresses at each redirect, then parses the response in a separate offline Chromium renderer. It does not execute page scripts. The model can follow an exact observed link by number. It cannot construct arbitrary outbound URLs from task text. Websites still see normal network requests including your IP. A GET can have effects on a badly designed site. Use public, non-sensitive URLs only. Avoid private links with embedded tokens.
 - Authenticated pages, JavaScript-only sites, human verification, binary downloads, and PDFs are outside the automatic reader. It accepts HTML and plain text up to 4 MiB and keeps the first 60,000 extracted characters per page. Up to 32 sources per task and 100 saved tasks are supported. Ordinary browser tabs retain normal Chromium behavior.
 - Results are model-generated. Missing or unknown references and a simple word-overlap check can surface review hints. They cannot establish factual accuracy. A source may change after it is saved.
@@ -94,9 +122,22 @@ This produces a separate `build\Wayfinder-native` directory. Only use that optio
 After building the standard distribution, run the following commands from the repository root.
 
 ```powershell
-.\build\Wayfinder\Runtime\node.exe --test wayfinder/tests/agent.test.mjs
+.\build\Wayfinder\Runtime\node.exe --test wayfinder/tests/*.test.mjs
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/browser.mjs
+.\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --long
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/endurance.mjs
 ```
 
 The unit tests cover model protocol, URL checks, command boundaries, retries, search authorization, cancellation, restart and persistence. The browser test runs the packaged engine in a temporary profile against a local model fixture, verifies cold launch, new tabs, sources and decline handling, and checks completion with the browser closed. The endurance test takes about two minutes. It restarts the runner, checks that an unchanged page stays pending, and verifies exactly one report after a simulated page changes. The tests do not use your browser profile or require a model download.
+
+The live test opens the Chromium side panel in another temporary profile. A synthetic site verifies trusted input, hidden tabs, minimization, closed-panel operation, completion notifications, private field exclusion, stale targets, handoff, Stop and manual takeover. The `--long` option inserts a 38-second model delay during the closed-panel test.
+
+To repeat the search and unattended navigation with a real local chat model, use an unauthenticated loopback test server. Only synthetic data is used. Replace the model ID and API base below with values for that server.
+
+```powershell
+$env:WAYFINDER_TEST_BASE = 'http://127.0.0.1:1234/v1'
+$env:WAYFINDER_TEST_MODEL = 'your-model-id'
+.\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --real
+```
+
+Append `--desktop` to the last command to test a separate Windows Chromium window in its minimized state. The default test mode is headless. Use `--desktop --navigation` in place of `--real` to verify the same Windows input sequence using a deterministic local test server.

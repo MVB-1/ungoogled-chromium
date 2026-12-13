@@ -1,14 +1,23 @@
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { settings, listModels } from './model.mjs';
+import { settings, listModels, livePlan } from './model.mjs';
 import { Blocked, Retry } from './web.mjs';
 import { Reader } from './reader.mjs';
 import { Store } from './store.mjs';
 import { Runner } from './runner.mjs';
 
 export const origin = 'chrome-extension://lekjpehhdeklcnjmaaidjbigjahgfcad';
+// Seed only a new Wayfinder profile. Never overwrite an existing preference
+// file or undo a user's choice to unpin the action.
+export function seedButton(data) {
+  const profile=join(data,'Browser','Default');
+  const prefs=join(profile,'Preferences');
+  if (existsSync(prefs)) return;
+  mkdirSync(profile,{recursive:true});
+  writeFileSync(prefs,JSON.stringify({extensions:{pinned_extensions:[new URL(origin).hostname]}}),{flag:'wx'});
+}
 export function flags(data,native=false) {
   const panel = join(data,'Panel');
   return ['--user-data-dir='+join(data,'Browser'), '--no-first-run','--no-default-browser-check',
@@ -29,9 +38,16 @@ function sessionKey(req,runner,config) {
   if (req.key !== undefined) throw new Blocked('Check the API key.');
   return config.base === runner.store.config.base ? runner.key : '';
 }
-export async function dispatch(runner, req) {
+export async function dispatch(runner, req, signal) {
   const store = runner.store;
   switch (req.op) {
+    case 'connection': return {config:store.config};
+    case 'tabNotice': {
+      if (!['tab-review','tab-paused','tab-done'].includes(req.kind)) throw new Blocked('Invalid tab status.');
+      runner.notify?.(req.kind);
+      return {};
+    }
+    case 'live': return livePlan(store.config,runner.key,req.input,signal);
     case 'status': {
       const tasks = [...store.tasks.values()].sort((a,b)=>b.created-a.created);
       const item = store.tasks.get(req.id);
@@ -79,11 +95,13 @@ export async function bridge(runner) {
       req.setEncoding('utf8');
       for await (const part of req) {
         payload += part;
-        if (payload.length>32000) throw new Blocked('Request too large.');
+        if (payload.length>64000) throw new Blocked('Request too large.');
       }
-      reply(200,await dispatch(runner,JSON.parse(payload)));
+      const abort=new AbortController();
+      res.once('close',()=>abort.abort());
+      reply(200,await dispatch(runner,JSON.parse(payload),abort.signal));
     } catch (error) {
-      reply(400,{error:error instanceof Blocked || error instanceof Retry ? error.message : 'Could not complete that request.'});
+      reply(error instanceof Retry?503:400,{error:error instanceof Blocked || error instanceof Retry ? error.message : 'Could not complete that request.'});
     }
   });
   await new Promise((resolve,reject) => server.once('error',reject).listen(0,'127.0.0.1',resolve));
@@ -93,6 +111,7 @@ export async function bridge(runner) {
 export async function boot(root,data,notify) {
   const panel = join(data,'Panel');
   mkdirSync(data,{recursive:true});
+  seedButton(data);
   cpSync(join(root,'UI'),panel,{recursive:true});
   const binary = join(root,'Engine','chrome.exe');
   const store = new Store(join(data,'tasks.sqlite'));

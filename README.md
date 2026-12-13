@@ -1,8 +1,10 @@
 # Wayfinder for Windows
 
-This branch is a fork of ungoogled-chromium with a new-tab workspace and a side panel for local AI research. Give it a goal, choose public pages or a search query, then let the Windows tray agent work while the browser is closed. Review saved evidence and export a draft when it finishes.
+This fork of ungoogled-chromium adds an agent to the Windows browser toolbar. Connect a local chat model, open a website, press **Ctrl+Shift+Y**, and describe what you want done. The agent reads the page and uses mouse and keyboard input in that tab. With **Run in background** on, you can use another tab, close the panel, or minimize the browser. Keep the task tab open. Review any proposed typing and take over for sensitive actions.
 
-**[Setup, build, and test instructions](wayfinder/README.md)** · [Windows build script](wayfinder/build.ps1) · [Agent source](wayfinder/agent) · [Chromium patch](patches/extra/ungoogled-chromium/wayfinder-workspace.patch)
+For research, monitoring and drafts that can continue after every window closes, start a task in the new-tab workspace. The Windows tray agent saves progress and source material locally.
+
+**[Setup, build, and test instructions](wayfinder/README.md)** · [Windows build script](wayfinder/build.ps1) · [Tab agent](wayfinder/ui/live-worker.mjs) · [Research agent](wayfinder/agent) · [Chromium patch](patches/extra/ungoogled-chromium/wayfinder-workspace.patch)
 
 ![Wayfinder new-tab workspace](wayfinder/workspace.png)
 

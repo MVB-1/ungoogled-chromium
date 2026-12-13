@@ -8,7 +8,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Wayfinder")]
 [assembly: AssemblyProduct("Wayfinder Browser")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 internal sealed class Wayfinder : ApplicationContext {
     private readonly string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -90,6 +90,9 @@ internal sealed class Wayfinder : ApplicationContext {
     private void Notify(string message) {
         if (message=="ready") return;
         var text = message=="complete" ? "Your result is ready." :
+            message=="tab-done" ? "Your tab task is complete. Open the agent with Ctrl+Shift+Y." :
+            message=="tab-review" ? "Your tab task needs approval. Open the agent with Ctrl+Shift+Y." :
+            message=="tab-paused" ? "Your tab task has paused. Open the agent with Ctrl+Shift+Y." :
             message=="launch-error" ? "Unable to open the browser. Check the Engine folder." :
             "A task needs your attention.";
         tray.ShowBalloonTip(5000,"Wayfinder",text,ToolTipIcon.Info);

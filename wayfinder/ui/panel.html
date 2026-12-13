@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wayfinder agent</title>
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="icon.png" alt="">Wayfinder</div>
+    <button class="icon" id="workspace" data-icon="layers" title="Open background tasks" aria-label="Open background tasks"></button>
+    <button class="icon" id="clear" data-icon="plus" title="New conversation" aria-label="New conversation"></button>
+    <button class="icon" id="settings" data-icon="gear" title="Model settings" aria-label="Model settings"></button>
+  </header>
+  <section id="others" aria-label="Other tab tasks" hidden></section>
+  <section class="context">
+    <i data-icon="globe"></i>
+    <div><small id="domain">Current tab</small><b id="title">Looking for a page…</b></div>
+    <span class="status" id="state">Ready</span>
+  </section>
+  <div id="feed">
+    <section id="intro">
+      <div class="scene" aria-hidden="true"></div>
+      <h1>How can I help<br>on this page?</h1>
+      <p id="explain">I can read this tab, open links, scroll and type while you watch.</p>
+      <div id="suggestions">
+        <button class="suggest" data-example="Summarize this page using only the visible evidence. Scroll if needed."><i data-icon="source"></i>Summarize this page<i data-icon="arrow"></i></button>
+        <button class="suggest" data-example="Find and open the link to "><i data-icon="link"></i>Find and open a link<i data-icon="arrow"></i></button>
+        <button class="suggest" data-example="Use this page’s search box to search for "><i data-icon="globe"></i>Search on this site<i data-icon="arrow"></i></button>
+      </div>
+    </section>
+    <section id="messages" aria-live="polite" aria-label="Conversation"></section>
+  </div>
+  <div id="controls">
+    <div id="progress" hidden><i data-icon="activity"></i><span id="step"></span><span id="count"></span></div>
+    <section id="approval" hidden>
+      <div class="caption">Review this step</div>
+      <h3 id="actionName"></h3>
+      <small id="actionOrigin"></small>
+      <pre id="payload" hidden></pre>
+      <p id="reason"></p>
+      <div class="row"><button id="allow" class="primary">Allow once</button><button id="deny" class="outline">Decline</button></div>
+    </section>
+    <section id="notice" hidden></section>
+    <button id="connect" class="outline" hidden><i data-icon="cpu"></i>Connect a local model<i data-icon="arrow"></i></button>
+    <label id="mode" title="Keep this tab open. You can switch tabs, close the panel or minimize the browser.">
+      <input type="checkbox" id="background" checked>
+      <span>Run in background</span>
+      <i data-icon="layers"></i>
+    </label>
+    <form id="liveForm">
+      <textarea id="prompt" aria-label="Prompt for this tab" rows="2" maxlength="3200" required autofocus placeholder="Ask me to work in this tab…"></textarea>
+      <div class="row">
+        <button type="button" id="modelButton" title="Model settings"><i data-icon="cpu"></i><span id="modelLabel">Local model</span></button>
+        <button type="button" class="outline" id="resume" hidden>Resume</button>
+        <button type="button" class="outline" id="pause" hidden>Pause</button>
+        <button type="button" id="stop" hidden>Stop</button>
+        <button id="send" class="primary" title="Send (Enter)" aria-label="Send prompt"><i data-icon="up"></i></button>
+      </div>
+    </form>
+    <p id="privacy"><i data-icon="shield"></i><span id="privacyText">On Send, visible text goes to your local model. Typing needs your approval.</span></p>
+  </div>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

@@ -1,0 +1,234 @@
+import {$,all,call,element} from './client.js';
+import {icon} from './icons.js';
+import {usable} from './live-policy.mjs';
+
+all('[data-icon]').forEach(n=>n.prepend(icon(n.dataset.icon)));
+const win=await chrome.windows.getCurrent();
+const drafts=new Map();
+let current,config,view={},sequence=0,request=0,offline=false,busy=false,errorText='';
+let rendered='',otherRows='',port;
+const canAct=()=>current && usable(current.url) && !current.incognito && !current.pendingUrl;
+const originOf=tab=>usable(tab?.url)?new URL(tab.url).origin:null;
+const active=()=>!!view.job||busy;
+function connect() {
+  port=chrome.runtime.connect({name:'wayfinder-panel'});
+  port.onDisconnect.addListener(()=>{port=null;});
+}
+async function command(op,extra={}) {
+  if (!port) connect();
+  const response=await chrome.runtime.sendMessage({type:'tab-command',op,
+    id:current?.id,origin:originOf(current),job:view.job,...extra});
+  if (!response || response.error) throw Error(response?.error||'Agent is restarting. Please retry.');
+  return response;
+}
+function badge(text,tone='') {
+  $('state').textContent=text;
+  $('state').dataset.tone=tone;
+}
+function append({kind,text}) {
+  const box=element('div',null,kind==='done'?'done':'message '+kind);
+  if (kind==='done') {
+    const i=element('i');
+    i.append(icon('done'));
+    box.append(i,element('span',text));
+  } else box.textContent=text;
+  $('messages').append(box);
+}
+function displayMessages(messages) {
+  const signature=JSON.stringify(messages);
+  if (signature===rendered) return;
+  rendered=signature;
+  $('messages').replaceChildren();
+  messages.forEach(append);
+  $('intro').hidden=!!messages.length;
+  $('feed').scrollTop=messages.length?$('feed').scrollHeight:0;
+}
+async function returnToTask(id) {
+  // Only an explicit click by the user can activate the controlled tab.
+  const tab=await chrome.tabs.get(id);
+  await chrome.tabs.update(id,{active:true});
+  if (tab.windowId!==win.id) await chrome.windows.update(tab.windowId,{focused:true});
+}
+function displayOthers(others) {
+  const signature=JSON.stringify(others);
+  if (otherRows===signature) return;
+  otherRows=signature;
+  $('others').hidden=!others.length;
+  $('others').replaceChildren();
+  for (const task of others) {
+    const row=element('div',null,'other');
+    row.dataset.phase=task.phase;
+    const label=task.phase+(task.step?' · Step '+task.step:'')+' · Go to tab';
+    const button=element('button',new URL(task.origin).host,'return');
+    button.prepend(element('b',label));
+    button.title=task.origin;
+    button.onclick=()=>returnToTask(task.id).catch(()=>refresh());
+    row.append(button);
+    if (task.job) {
+      const stop=element('button','Stop','end');
+      stop.onclick=()=>control('stop',{id:task.id,job:task.job});
+      row.append(stop);
+    }
+    $('others').append(row);
+  }
+}
+function update() {
+  const ready=canAct(), connected=config?.model && !offline, running=active();
+  const review=view.review;
+  $('domain').textContent=ready?new URL(current.url).host:'Current tab';
+  $('title').textContent=ready?(current.title || new URL(current.url).host):'Open a website to begin';
+  $('modelLabel').textContent=connected?config.model:'Local model';
+  $('modelButton').title=connected?config.model+' · Model settings':'Model settings';
+  displayOthers(view.others||[]);
+  displayMessages(view.messages||[]);
+  $('explain').textContent=ready?'I can open links, scroll and type in this tab while you work elsewhere.':'Switch to a regular web page. This panel stays open as you browse.';
+  $('suggestions').hidden=!ready;
+  $('connect').hidden=!!connected || running || offline;
+  $('notice').hidden=!offline&&!errorText;
+  $('notice').textContent=errorText||(offline?'Start Wayfinder.exe to connect to the local agent.':'');
+  $('prompt').disabled=running || !ready;
+  $('prompt').placeholder=running?'Working in this tab…':ready?'Ask me to work in this tab…':'Waiting for a website…';
+  $('send').hidden=running;
+  $('send').disabled=!ready || offline;
+  $('pause').hidden=$('stop').hidden=!view.job;
+  $('resume').hidden=running || !view.paused || !ready || !connected;
+  $('clear').disabled=$('modelButton').disabled=$('settings').disabled=running;
+  $('mode').hidden=!ready && !running;
+  if (view.job) $('background').checked=view.background;
+  $('background').disabled=running;
+  $('privacyText').textContent=running?
+    (view.background?'Keep this tab open. You can switch tabs, close the panel or minimize Wayfinder.':'Leaving this tab or closing the panel will pause the task.'):
+    'On Send, visible text goes to your local model. Typing needs your approval.';
+  $('progress').hidden=!running;
+  $('count').textContent='Step '+Math.max(view.step||0,1);
+  $('step').textContent=view.label||'Starting';
+  $('approval').hidden=!review;
+  if (review && $('approval').dataset.key!==review.key) {
+    $('approval').dataset.key=review.key;
+    $('actionName').textContent=review.label;
+    $('actionOrigin').textContent=review.origin+(review.destination && review.destination!==review.origin?' → '+review.destination:'');
+    $('payload').textContent=review.text||'';
+    $('payload').hidden=!review.text;
+    $('reason').textContent=review.explanation;
+    $('controls').scrollTop=0;
+    $('allow').onclick=()=>control('decide',{review:review.key,allow:true});
+    $('deny').onclick=()=>control('decide',{review:review.key,allow:false});
+  }
+  if (review) badge('Review','review');
+  else if (running) badge('Working','busy');
+  else if (view.paused) badge('Paused','review');
+  else badge(!ready?'Standby':connected?'Ready':'Set up',ready && connected?'':'review');
+}
+async function refresh() {
+  if (!current) return;
+  const seq=++request,tab=current;
+  try {
+    const next=await command('status');
+    if (request!==seq || tab!==current) return;
+    const wasRunning=!!view.job;
+    if (next.paused && !view.paused) $('background').checked=next.background;
+    view=next;
+    update();
+    if (view.unread && !document.hidden && (await chrome.windows.get(win.id)).focused &&
+        tab===current && !view.job) command('read').catch(()=>{});
+    if (wasRunning && !view.job && !view.paused && document.hasFocus()) $('prompt').focus();
+  } catch (error) {
+    if (request===seq) {errorText=error.message;update();}
+  }
+}
+async function syncTab() {
+  const seq=++sequence;
+  const [tab]=await chrome.tabs.query({active:true,windowId:win.id});
+  if (seq!==sequence || !tab) return;
+  const changed=tab.id!==current?.id || originOf(tab)!==originOf(current);
+  current=tab;
+  if (changed) {
+    const draft=drafts.get(tab.id);
+    const same=draft?.origin===originOf(tab);
+    $('prompt').value=same?draft.text:'';
+    $('background').checked=same?draft.background:true;
+    errorText='';
+    view={};
+    update();
+  }
+  await refresh();
+}
+async function syncConfig() {
+  try {config=(await call('connection')).config;offline=false;}
+  catch {offline=true;}
+  update();
+}
+function remember() {
+  if (current) drafts.set(current.id,{origin:originOf(current),text:$('prompt').value,background:$('background').checked});
+}
+async function control(op,extra) {
+  errorText='';
+  try {await command(op,extra);}
+  catch(error){errorText=error.message;}
+  await refresh();
+}
+async function start(resume=false) {
+  if (active() || !canAct()) return;
+  if (!config?.model || offline) return settings();
+  const tab=current;
+  const prompt=$('prompt').value.trim();
+  if (resume?!view.paused:!prompt) return;
+  busy=true;
+  errorText='';
+  update();
+  try {
+    await command('start',{windowId:win.id,url:tab.url,background:$('background').checked,prompt,resume,
+      base:config.base,model:config.model});
+    if (!resume) {
+      if (tab.id===current?.id) $('prompt').value='';
+      const draft=drafts.get(tab.id);
+      if (draft) draft.text='';
+    }
+  } catch (error) {errorText=error.message;}
+  finally {busy=false;await refresh();}
+}
+function settings() {
+  if (!active()) chrome.tabs.create({url:chrome.runtime.getURL('index.html#settings')});
+}
+$('settings').onclick=$('connect').onclick=$('modelButton').onclick=settings;
+$('workspace').onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL('index.html')});
+$('clear').onclick=async()=>{
+  if (active()) return;
+  drafts.delete(current.id);
+  $('prompt').value='';
+  await control('clear');
+  $('prompt').focus();
+};
+$('pause').onclick=()=>control('pause');
+$('stop').onclick=()=>control('stop');
+$('resume').onclick=()=>start(true);
+$('background').onchange=remember;
+$('liveForm').onsubmit=e=>{e.preventDefault();start();};
+$('prompt').oninput=remember;
+$('prompt').onkeydown=e=>{
+  if (e.key==='Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    start();
+  }
+};
+document.addEventListener('keydown',e=>{
+  if (e.key==='Escape' && view.job) {e.preventDefault();control('stop');}
+});
+all('[data-example]').forEach(button=>button.onclick=()=>{
+  $('prompt').value=button.dataset.example;
+  remember();
+  $('prompt').focus();
+});
+chrome.tabs.onActivated.addListener(info=>{if(info.windowId===win.id)syncTab();});
+chrome.tabs.onUpdated.addListener((id,change)=>{
+  if (current?.id===id && (change.url||change.title||change.status)) syncTab();
+});
+chrome.tabs.onRemoved.addListener(id=>drafts.delete(id));
+chrome.windows.onFocusChanged.addListener(id=>{if (id===win.id)syncTab();});
+document.addEventListener('visibilitychange',()=>{if (!document.hidden)syncTab();});
+chrome.runtime.onMessage.addListener(msg=>{if(msg.type==='tab-change')refresh();});
+connect();
+await syncTab();
+await syncConfig();
+if (canAct()) $('prompt').focus();
+setInterval(()=>{if(!document.hidden){syncConfig();refresh();}},5000);

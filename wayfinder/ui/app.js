@@ -121,20 +121,16 @@ all('[data-example]').forEach(b=>b.onclick=()=>{
     setBox('sourcesBox',true,true);
   }
 });
-if (location.search==='?panel') {
-  $('currentTab').hidden=false;
-  $('currentTab').onclick=async()=>{
-    const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
-    if (!tab?.url?.startsWith('https://')) {
-      toast('Right-click a public HTTPS page and choose Research this page in Wayfinder.');
-      return;
-    }
-    const list=$('urls').value.split('\n').filter(Boolean);
-    $('urls').value=[...new Set([...list,tab.url.split('#')[0]])].join('\n');
-    $('sourcesBox').oninput();
-    $('urls').focus();
-  };
+all('[data-live]').forEach(b=>b.onclick=()=>{
+  menu(false);
+  chrome.sidePanel.open({windowId:chrome.windows.WINDOW_ID_CURRENT}).catch(()=>toast('Open the agent with Ctrl+Shift+Y.'));
+});
+function tabActivity(badge) {
+  $('liveLabel').textContent=badge==='!'?'Check agent':badge==='✓'?'View result':badge?'Working · '+badge:'Open agent';
+  $('liveLabel').parentElement.classList.toggle('attention',badge==='!');
 }
+chrome.action.getBadgeText({}).then(tabActivity);
+chrome.runtime.onMessage.addListener(msg=>{if (msg.type==='tab-change') tabActivity(msg.badge);});
 if (location.hash.startsWith('#input=')) {
   const key=location.hash.slice(7);
   const item=(await chrome.storage.session.get(key))[key];
@@ -251,6 +247,10 @@ $('settings').onsubmit=async e=>{
   } catch (err) { report(err.message,true); }
 };
 await refresh();
+if (location.hash==='#settings') {
+  history.replaceState(null,'',location.pathname);
+  openConfig();
+}
 async function poll() {
   if (!document.hidden) await refresh();
   setTimeout(poll,1600);
