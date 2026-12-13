@@ -1,5 +1,6 @@
 import {modelView,policy} from './live-policy.mjs';
 import {Interrupt,delay} from './tab-driver.mjs';
+import {tabOrigin,firstRequest,sitesInGoal} from './sites.mjs';
 
 // Only retry a model decision. Never repeat an input whose outcome is uncertain.
 async function decision(propose,input,signal,driver,progress) {
@@ -23,8 +24,8 @@ export async function runLive({driver,tab,stepLimit,base,model,session,propose,r
   for (let step=0;step<stepLimit;step++) {
     signal.throwIfAborted();
     const current=await driver.current();
-    if (new URL(current.url).origin!==session.origin)
-      throw new Interrupt('You reached another site. Send a new prompt to work there.');
+    if (tabOrigin(current.url)!==session.origin)
+      throw new Interrupt('The tab changed outside the planned navigation.');
     progress('observe','Reading the visible page');
     const view=await driver.snapshot();
     if (view.origin!==session.origin) throw new Interrupt('The site changed. Check this tab before continuing.');
@@ -34,10 +35,15 @@ export async function runLive({driver,tab,stepLimit,base,model,session,propose,r
       progress('think','Choosing the next step');
       const input={base,model,goal:session.goal,step:++session.step,view:modelView(view),
         memory:session.memory,history:session.history.slice(-12)};
-      const proposed=await decision(propose,input,signal,driver,progress);
+      const initial=session.step===1 && firstRequest(session.goal);
+      input.view.requestedSites=sitesInGoal(session.goal).map((url,i)=>({site:i+1,host:new URL(url).host}));
+      const proposed=initial && initial!==current.url?{action:'open',site:initial}:
+        await decision(propose,input,signal,driver,progress);
       signal.throwIfAborted();
       await driver.check();
-      a=policy(proposed,view);
+      a=policy(proposed,view,session.goal,session.startCounter);
+      if (a.navigateTo===current.url && a.navigateTo && !a.newTab)
+        a={action:'invalid',reason:'Already on the requested page. Read it or choose a different action.'};
       if (a.action==='invalid') {
         if (++invalid>=3) throw new Interrupt('The model did not choose a valid control. Try a more specific instruction.');
         session.history.push('Rejected. '+a.reason);
@@ -45,7 +51,13 @@ export async function runLive({driver,tab,stepLimit,base,model,session,propose,r
       }
       invalid=0;
       if (a.action==='handoff') return {kind:'handoff',message:a.reason};
-      if (a.action==='finish') return {kind:'answer',message:a.answer};
+      if (a.action==='finish') {
+        stopWatching();
+        const closed=await driver.closeRequested?.();
+        if (closed?.length) progress('done','Closed '+(closed.length===1?'tab ':'tabs ')+closed.join(', '));
+        if (closed && !closed.length) return {kind:'answer',message:a.answer+'\n\nI couldn’t match the requested tabs, so I left them open.'};
+        return {kind:'answer',message:a.answer};
+      }
       const control=view.controls.find(c=>c.id===a.id);
       const searchSubmit=(a.action==='type' && a.submit) || (control?.search &&
         ((a.action==='press' && a.key==='Enter') ||

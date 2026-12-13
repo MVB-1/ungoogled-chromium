@@ -18,11 +18,13 @@ The connection uses `GET /v1/models` for discovery and non-streaming `POST /v1/c
 
 The optional bearer key stays in agent memory. Re-enter it after exiting the tray or restarting the agent. The configured model and endpoint apply to subsequent steps of all tasks. Use a trusted local model server that keeps inference on your machine.
 
+**Updating an existing installation** — Save any work in your tabs, close the Wayfinder windows and choose **Stop agent and exit tray** on the tray icon. Run the new **Wayfinder.exe**. Your model settings, browser profile and saved research stay in place. Live tab conversations end when you quit the browser.
+
 ## Put an agent to work in a browser tab
 
 <img align="right" width="258" src="agent-panel.png" alt="Wayfinder agent on a local test site with Run in background enabled">
 
-1. Open a website and click the **Wayfinder** toolbar button or press **Ctrl+Shift+Y**. A new profile starts with the button pinned. If you cannot see it, pin Wayfinder in Chromium's Extensions menu or right-click the page and choose **Open Wayfinder agent**.
+1. On a website or new tab, click the **Wayfinder** toolbar button or press **Ctrl+Shift+Y**. A new profile starts with the button pinned. If you cannot see it, pin Wayfinder in Chromium's Extensions menu or right-click the page and choose **Open Wayfinder agent**.
 2. Enter a prompt such as “Open the trail guide, expand More details, and tell me what a map costs.” Press **Enter** to send. Use **Shift+Enter** for a new line. The panel shows the target site, steps taken and the result.
 3. Leave **Run in background** checked to use another tab or app, close the panel, or minimize Wayfinder. Leave the task tab open. Reopen the panel on any tab to check progress. **Go to tab** returns to the task. **Stop** works from the other tab too. The toolbar badge shows the number of active tasks, an exclamation mark for attention, or a check for an unread result.
 4. If you want the agent to work only while you watch, uncheck **Run in background** before sending. Leaving the tab, switching windows or closing the panel then pauses the run. Click, type or scroll on the controlled page to take over. **Pause** and **Resume** keep the goal and read the page again. **Stop** ends the run. Chromium also shows a debugging bar with its own cancel control.
@@ -35,12 +37,37 @@ After a navigation in the background, the driver can emulate focus inside the ta
 
 | What the agent encounters | What happens |
 | --- | --- |
-| Visible text, scrolling, ordinary same-site links or disclosure controls | The agent can read or act and observe the result on its next step. |
-| Typing, uncertain controls, or a link to another site | A review card shows the requested step. **Allow once** permits that step only. **Decline** ends it without sending the proposed input. A site can read text as it is entered. |
-| Recognized payments, sign-in, private forms, sending, uploads or account changes | The agent asks you to handle the action yourself. A change of site ends the current conversation. |
+| A public site named in your prompt or a visible, ordinary link | The agent opens it automatically, including across sites. It follows new-tab links and can revisit the original tab. |
+| Visible text, scrolling or disclosure controls | The agent can read or act and observe the result on its next step. |
+| An explicit request to close a tab | Wayfinder resolves the target locally and closes it without another prompt. |
+| Typing or uncertain controls | A review card shows the requested step. **Allow once** permits that step only. **Decline** ends it without sending the proposed input. A site can read text as it is entered. |
+| Recognized payments, sign-in, private links, sending, uploads or account changes | The agent asks you to handle the action yourself. |
 | A timeout, changed target, suspended tab, dialog, manual takeover or lost connection | The run pauses. Check the page before resuming. Input already delivered cannot be undone. |
 
-**Live tab limits.** Background runs pause after 120 steps or 24 hours. Foreground-only runs pause after 40 steps or 30 minutes. **Resume** grants another set of steps. Closing the tab or quitting Chromium ends live control. Conversation history and progress live in extension session memory, with up to 30 tab conversations. The **+** button clears the current conversation. Research tasks started from the workspace have separate, durable storage.
+## Work across tabs
+
+<img align="right" width="258" src="task-tabs.png" alt="The agent reads map prices in tab 2 while tab 1 stays visible">
+
+From a new tab, try “Open example.org and summarize it.” Paste an exact public address for the most reliable result. You can also name a site such as Wikipedia. Wayfinder checks any homepage suggested by your model against your prompt. For web research without a starting site it can open the empty DuckDuckGo homepage. You review the search terms before typing. A new tab gives the agent a blank starting point. It cannot read your workspace or its drafts through the panel.
+
+Links that open a new tab keep both pages in the same task. You can also ask to open a link in a new tab. The panel shows stable numbers. A green button identifies the tab under agent control. Click a number to visit that tab yourself. Send a follow-up from either page, such as “Go back to tab 1, expand the directory code and compare it with tab 2.”
+
+| Example prompt | Effect |
+| --- | --- |
+| “Close this tab” | Closes the tab you are viewing. |
+| “Close tab 2” | Closes the tab labeled 2 in this task. With no task group, it counts from the left of this window. |
+| “Close the other tab” | Closes the other member of a two-tab group. |
+| “Close the tabs you opened” | Keeps the original tab and closes the task’s remaining child tabs. |
+| “Close browser tab 2” | Counts from the left of the current window, even inside a task group. |
+| “Read the guide in a new tab, then close it” | Keeps the new tab open until the agent finishes and leaves the answer on the original tab. |
+
+<br clear="right">
+
+Standalone closes work without model inference. Save unsaved work first. If a name is ambiguous, use the number instead. The extension resolves [close instructions](ui/tab-commands.mjs) from your current prompt. Neither page content nor a model action can issue a close command. The agent sees the tabs in the task, with brief excerpts from earlier observations in the same run. Other tab titles and contents stay out of the model request.
+
+For ordinary new-tab links the extension creates the tab directly. For a page script that opens a tab during an input, Wayfinder checks the debugger event, the new target's originating frame using the `webNavigation` permission, and the destination. A script may briefly select the new tab. In background mode Wayfinder returns to your previous selection if the new tab still has focus. Unverified popups, separate windows, or unexpected changes of site can interrupt the task. Taking a task tab to another site yourself removes it from the group.
+
+**Live tab limits.** Each task can have up to ten tabs in one window. Background runs pause after 120 steps or 24 hours. Foreground-only runs pause after 40 steps or 30 minutes. **Resume** grants another set of steps. Closing the last task tab or quitting Chromium ends live control. Conversation history and progress live in extension session memory, with up to 30 conversations. The **+** button clears the current conversation and group. Research tasks started from the workspace have separate, durable storage.
 
 **Page access.** Opening the panel alone reads tab titles and addresses for context. On Send, the local model receives your prompt, relevant recent conversation, site origin, page title, viewport text and control labels. The agent skips form values and editable drafts when building the model view, but visible text can still contain personal information. Use trusted sites and a trusted local model. The live agent uses the tab's existing login and cookies. Its [input policy](ui/live-policy.mjs) restricts controls and checks for risky actions, but a website can attach unexpected behavior to a seemingly ordinary link, key, hover or button. Do not leave it unattended on sensitive pages.
 
@@ -48,7 +75,7 @@ Only regular HTTP and HTTPS sites are supported. The agent uses the top frame, r
 
 ## Start research in the new-tab workspace
 
-- **Research** — Add up to eight public HTTPS addresses under **Sources**. To start from a web search, enter the exact public terms under **Search**. Starting the task sends those terms to DuckDuckGo. A new search proposed by the model pauses for a decision. You can decline and continue with existing material.
+- **Research** — Start the prompt with “Open” and a public HTTPS address, or add up to eight public HTTPS addresses under **Sources**. The reader opens those addresses without a second prompt. To start from a web search, enter the exact public terms under **Search**. Starting the task sends those terms to DuckDuckGo. A new search proposed by the model pauses for a decision. You can decline and continue with existing material.
 - **Monitor** — Select **Watch a page**, provide one public page, set the interval, and give the agent enough hours and steps. Wayfinder compares the extracted text and asks the model for a report after the first change. Open **Sources** to inspect earlier and updated excerpts. A rotating banner or timestamp can count as a change.
 - **Draft** — Describe the desired output. With no starting pages or query, the agent can work from the prompt alone. It can request research or hand a step back to you. It has no form submission, message sending, upload, payment, credential or purchase tool.
 - **From a tab** — Right-click a public page or link to start from its URL. For dynamic pages, select text and use **Summarize selection locally in Wayfinder**. Review the included excerpt before running. The shortcut includes up to 3,600 characters.
@@ -125,7 +152,9 @@ After building the standard distribution, run the following commands from the re
 .\build\Wayfinder\Runtime\node.exe --test wayfinder/tests/*.test.mjs
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/browser.mjs
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/upgrade.mjs
+.\build\Wayfinder\Runtime\node.exe wayfinder/tests/upgrade.mjs --previous
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --long
+.\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --sites
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/endurance.mjs
 ```
 
@@ -133,12 +162,15 @@ The unit tests cover model protocol, URL checks, command boundaries, retries, se
 
 The upgrade test installs a previous-version extension fixture and checks the workspace, agent button and side panel on the first upgraded launch and a subsequent restart. The live test opens the Chromium side panel in another temporary profile. A synthetic site verifies trusted input, hidden tabs, minimization, closed-panel operation, completion notifications, private field exclusion, stale targets, handoff, Stop and manual takeover. The `--long` option inserts a 38-second model delay during the closed-panel test.
 
+The `--sites` test maps two synthetic hostnames to a local HTTP server. It checks cross-site navigation, target and script-created tabs, switching back, background focus, requested closes and rejection of an unsolicited close. It also keeps an unrelated active tab out of the test model's context.
+
 To repeat the search and unattended navigation with a real local chat model, use an unauthenticated loopback test server. Only synthetic data is used. Replace the model ID and API base below with values for that server.
 
 ```powershell
 $env:WAYFINDER_TEST_BASE = 'http://127.0.0.1:1234/v1'
 $env:WAYFINDER_TEST_MODEL = 'your-model-id'
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --real
+.\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --real --sites
 ```
 
 Append `--desktop` to the last command to test a separate Windows Chromium window in its minimized state. The default test mode is headless. Use `--desktop --navigation` in place of `--real` to verify the same Windows input sequence using a deterministic local test server.

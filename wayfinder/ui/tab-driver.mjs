@@ -1,5 +1,5 @@
 import {tabView} from './tab-view.mjs';
-import {usable} from './live-policy.mjs';
+import {usable,homeTab,home,matchesVisit} from './sites.mjs';
 
 const codes={Tab:9,Enter:13,Escape:27,PageUp:33,PageDown:34,End:35,Home:36,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40};
 const messages={
@@ -35,13 +35,15 @@ function bounded(command,signal) {
 }
 
 export class TabDriver {
-  constructor(tab,signal,onInterrupt,background=false) {
+  constructor(tab,signal,onInterrupt,background=false,onVisit=()=>{}) {
     this.tabId=tab.id;
     this.windowId=tab.windowId;
     this.debuggee={tabId:tab.id};
     this.signal=signal;
     this.onInterrupt=onInterrupt;
     this.background=background;
+    this.onVisit=onVisit;
+    this.startPage=homeTab(tab.url)?tab.url:null;
     this.name='wayfinder-'+crypto.randomUUID();
     this.detach=source=>{
       if (source.tabId===this.tabId && this.attached) {
@@ -49,10 +51,13 @@ export class TabDriver {
         onInterrupt('Tab control ended in Chromium.');
       }
     };
-    this.event=(source,method)=>{
+    this.event=(source,method,params)=>{
       if (source.tabId!==this.tabId || !this.attached) return;
       if (method==='Page.javascriptDialogOpening') onInterrupt('The page opened a dialog. Handle it directly before resuming.');
-      if (method==='Page.windowOpen') onInterrupt('The site opened another tab. Check it before continuing.');
+      if (method==='Page.windowOpen') {
+        if (this.onWindowOpen) this.onWindowOpen(params);
+        else onInterrupt('The site opened a window outside the planned input. I stopped.');
+      }
     };
   }
   async current() {
@@ -65,13 +70,14 @@ export class TabDriver {
       if (!tab.active || !win.focused || win.state==='minimized')
         throw new Interrupt('You switched tabs or windows. Input has stopped.');
     }
-    if (!usable(tab.url) || tab.incognito) throw new Interrupt('Choose a regular HTTP or HTTPS tab.');
+    if ((!usable(tab.url) && tab.url!==this.startPage) || tab.incognito) throw new Interrupt('Choose a regular web page or a new tab.');
     this.signal.throwIfAborted();
     return tab;
   }
   async open(expectedURL) {
     const tab=await this.current();
     if (tab.url!==expectedURL) throw new Interrupt('The tab changed before the task began.');
+    if (this.startPage) {this.url=tab.url;return;}
     // This API is scoped to one tab. There is no debugging port on the visible browser.
     chrome.debugger.onDetach.addListener(this.detach);
     chrome.debugger.onEvent.addListener(this.event);
@@ -106,6 +112,12 @@ export class TabDriver {
   }
   async snapshot() {
     let tab=await this.current();
+    // Never attach to a privileged page or read the workspace, its draft,
+    // saved prompts or settings. It is only a launch surface.
+    if (this.startPage) {
+      await this.check();
+      return {origin:home,title:'New tab',text:'',controls:[],focused:null,scroll:{above:false,below:false}};
+    }
     for (let i=0; (tab.status==='loading'||tab.pendingUrl) && i<40;i++) {
       await delay(200,this.signal);
       tab=await this.current();
@@ -137,6 +149,10 @@ export class TabDriver {
   async check(options) {
     const tab=await this.current();
     if (tab.url!==this.url || tab.pendingUrl) throw new Interrupt(messages.stale);
+    if (this.startPage) {
+      if (options) throw new Interrupt(messages.stale);
+      return;
+    }
     const point=await this.lens(options?'guard':'watch',options);
     this.signal.throwIfAborted();
     return point;
@@ -162,6 +178,9 @@ export class TabDriver {
     await this.send('Input.dispatchMouseEvent',{...mouse,type:'mousePressed',buttons:1});
     await this.send('Input.dispatchMouseEvent',{...mouse,type:'mouseReleased',buttons:0});
     await delay(100,this.signal);
+    // A newly selected popup can hide the source page. Its creation is
+    // checked against the initiating tab and URL before the task proceeds.
+    if (this.popupPending) return;
     const tab=await this.current();
     if (tab.url!==this.url || tab.pendingUrl) return;
     const {frameTree}=await this.send('Page.getFrameTree');
@@ -204,7 +223,36 @@ export class TabDriver {
       await this.key(id,'Enter',text);
     }
   }
+  async visit(action) {
+    const url=action.navigateTo;
+    await this.check(action.id==null?undefined:{id:action.id,locate:true});
+    if (url===this.url) throw new Interrupt('This tab is already on the requested page.');
+    this.signal.throwIfAborted();
+    this.onVisit(url);
+    try {
+      // Never select or bring a background tab to the front.
+      await chrome.tabs.update(this.tabId,{url});
+      for (let i=0;i<150;i++) {
+        await delay(150,this.signal);
+        const tab=await this.current();
+        if (tab.pendingUrl || tab.url===this.url) continue;
+        if (!matchesVisit(url,tab.url)) throw new Interrupt('The destination changed unexpectedly. Check this tab.');
+        if (tab.status==='loading' && i<50) continue;
+        if (this.startPage) {
+          this.startPage=null;
+          this.loader='new-tab';
+          await this.open(tab.url);
+        }
+        this.onVisit(null,tab.url);
+        return;
+      }
+      throw new Interrupt('The site did not finish opening. Resume after it loads.');
+    } finally {
+      this.onVisit(null);
+    }
+  }
   async perform(action,view) {
+    if (action.navigateTo) return this.visit(action);
     if (action.action==='click' || action.action==='hover') await this.point(action.id,action.action==='click');
     else if (action.action==='type') await this.type(action);
     else if (action.action==='press') await this.key(action.id,action.key);
@@ -214,7 +262,7 @@ export class TabDriver {
       await this.send('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY});
     } else if (action.action==='wait') await delay(action.seconds*1000,this.signal);
     else throw new Interrupt('No input is available for this action.');
-    await delay(540,this.signal);
+    if (!this.popupPending) await delay(540,this.signal);
   }
   async close() {
     chrome.debugger.onDetach.removeListener(this.detach);

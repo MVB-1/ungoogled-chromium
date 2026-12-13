@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Blocked, Retry, publicURL, readPage, searchURL } from './web.mjs';
 import { partSize, plan } from './model.mjs';
+import { firstRequest, requestedSite } from '../ui/sites.mjs';
 
 const due = new Set(['queued','running','waiting','retrying']);
 const end = new Set(['cancelled','complete']);
@@ -66,6 +67,15 @@ function submit(task, a) {
       task.state = 'complete';
       event(task,'Saved the result locally.','done');
       break;
+    case 'open': {
+      const requested=requestedSite(task.goal,a.site??a.url);
+      if (!requested) throw new Retry('Choose a public site named in the goal, or follow a numbered link.');
+      const url=publicURL(requested);
+      if (task.sources.some(s=>s.requested===url || s.url===url)) throw new Retry('Already opened this page. Use read or finish.');
+      task.pending.push(url);
+      event(task,'Opening '+new URL(url).host+'.');
+      break;
+    }
     case 'follow': {
       const link = Number.isInteger(a.link) && a.link>0 && a.link<=30 && page?.links[a.link-1];
       if (!link) throw new Retry('Choose a link number from the current source.');
@@ -144,6 +154,10 @@ export class Runner {
     if (!demo && !this.store.config.model) throw new Blocked('Connect a model before starting a task.');
     if (!Array.isArray(urls) || urls.length>8) throw new Blocked('Use up to eight starting pages.');
     const seeds = [...new Set(urls.map(publicURL))];
+    if (!seeds.length && !query && !demo) {
+      const initial=firstRequest(goal);
+      if (initial?.startsWith('https://')) seeds.push(publicURL(initial));
+    }
     if (watch && (seeds.length!==1 || query)) throw new Blocked('For monitoring, provide exactly one starting page and no search.');
     const pending = [...seeds];
     if (query) {

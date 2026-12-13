@@ -1,14 +1,15 @@
 import {$,all,call,element} from './client.js';
 import {icon} from './icons.js';
-import {usable} from './live-policy.mjs';
+import {home,tabOrigin} from './sites.mjs';
+import {closeRequest} from './tab-commands.mjs';
 
 all('[data-icon]').forEach(n=>n.prepend(icon(n.dataset.icon)));
 const win=await chrome.windows.getCurrent();
 const drafts=new Map();
 let current,config,view={},sequence=0,request=0,offline=false,busy=false,errorText='';
-let rendered='',otherRows='',port;
-const canAct=()=>current && usable(current.url) && !current.incognito && !current.pendingUrl;
-const originOf=tab=>usable(tab?.url)?new URL(tab.url).origin:null;
+let rendered='',otherRows='',tabRows='',port;
+const originOf=tab=>tabOrigin(tab?.url);
+const canAct=()=>current && !!originOf(current) && !current.incognito && !current.pendingUrl;
 const active=()=>!!view.job||busy;
 function connect() {
   port=chrome.runtime.connect({name:'wayfinder-panel'});
@@ -59,7 +60,7 @@ function displayOthers(others) {
     const row=element('div',null,'other');
     row.dataset.phase=task.phase;
     const label=task.phase+(task.step?' · Step '+task.step:'')+' · Go to tab';
-    const button=element('button',new URL(task.origin).host,'return');
+    const button=element('button',task.origin===home?'New tab':new URL(task.origin).host,'return');
     button.prepend(element('b',label));
     button.title=task.origin;
     button.onclick=()=>returnToTask(task.id).catch(()=>refresh());
@@ -72,24 +73,47 @@ function displayOthers(others) {
     $('others').append(row);
   }
 }
+function displayTabs(tabs) {
+  const signature=JSON.stringify([view.id,current?.id,tabs]);
+  if (tabRows===signature) return;
+  tabRows=signature;
+  $('taskTabs').hidden=!tabs.length || (tabs.length===1 && tabs[0].number===1);
+  $('taskTabs').replaceChildren();
+  for (const tab of tabs) {
+    const active=tab.id===view.id;
+    const host=tab.origin===home?'New tab':new URL(tab.origin).hostname;
+    const button=element('button',tab.number+' · '+host);
+    button.title=(active?'Agent tab · ':'')+(tab.title||host)+' · Go to tab '+tab.number;
+    button.dataset.agent=active?'yes':'no';
+    button.onclick=()=>returnToTask(tab.id).catch(()=>refresh());
+    if (tab.id===current?.id) button.setAttribute('aria-current','page');
+    $('taskTabs').append(button);
+  }
+  $('taskTabs').querySelector('[data-agent=yes]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+}
 function update() {
   const ready=canAct(), connected=config?.model && !offline, running=active();
   const review=view.review;
-  $('domain').textContent=ready?new URL(current.url).host:'Current tab';
-  $('title').textContent=ready?(current.title || new URL(current.url).host):'Open a website to begin';
+  const launch=ready && originOf(current)===home;
+  $('domain').textContent=launch?'Wayfinder':ready?new URL(current.url).host:'Current tab';
+  $('title').textContent=launch?'New tab':ready?(current.title || new URL(current.url).host):'Protected browser page';
   $('modelLabel').textContent=connected?config.model:'Local model';
   $('modelButton').title=connected?config.model+' · Model settings':'Model settings';
   displayOthers(view.others||[]);
+  displayTabs(view.tabs||[]);
   displayMessages(view.messages||[]);
-  $('explain').textContent=ready?'I can open links, scroll and type in this tab while you work elsewhere.':'Switch to a regular web page. This panel stays open as you browse.';
-  $('suggestions').hidden=!ready;
+  $('introTitle').textContent=launch?'Where should I start?':'How can I help on this page?';
+  $('explain').textContent=launch?'Name a website or paste an address in your prompt. I’ll open it in this tab and continue the task.':
+    ready?'I can follow links across sites, scroll and type in this tab while you work elsewhere.':'Use Ctrl+T to start from a new tab. This panel stays open as you browse.';
+  $('suggestions').hidden=!ready || launch;
+  $('starters').hidden=!launch;
   $('connect').hidden=!!connected || running || offline;
   $('notice').hidden=!offline&&!errorText;
   $('notice').textContent=errorText||(offline?'Start Wayfinder.exe to connect to the local agent.':'');
   $('prompt').disabled=running || !ready;
-  $('prompt').placeholder=running?'Working in this tab…':ready?'Ask me to work in this tab…':'Waiting for a website…';
+  $('prompt').placeholder=running?'Working in this tab…':launch?'Open example.org and…':ready?'Ask me to work in this tab…':'Unavailable on this page';
   $('send').hidden=running;
-  $('send').disabled=!ready || offline;
+  $('send').disabled=!ready || (offline && !closeRequest($('prompt').value)?.direct);
   $('pause').hidden=$('stop').hidden=!view.job;
   $('resume').hidden=running || !view.paused || !ready || !connected;
   $('clear').disabled=$('modelButton').disabled=$('settings').disabled=running;
@@ -98,10 +122,11 @@ function update() {
   $('background').disabled=running;
   $('privacyText').textContent=running?
     (view.background?'Keep this tab open. You can switch tabs, close the panel or minimize Wayfinder.':'Leaving this tab or closing the panel will pause the task.'):
-    'On Send, visible text goes to your local model. Typing needs your approval.';
+    'Sites open automatically. Visible text goes to your local model. Typing needs your approval.';
   $('progress').hidden=!running;
   $('count').textContent='Step '+Math.max(view.step||0,1);
-  $('step').textContent=view.label||'Starting';
+  const controlled=view.tabs?.find(t=>t.id===view.id);
+  $('step').textContent=(controlled && view.tabs.length>1?'Tab '+controlled.number+' · ':'')+(view.label||'Starting');
   $('approval').hidden=!review;
   if (review && $('approval').dataset.key!==review.key) {
     $('approval').dataset.key=review.key;
@@ -169,16 +194,16 @@ async function control(op,extra) {
 }
 async function start(resume=false) {
   if (active() || !canAct()) return;
-  if (!config?.model || offline) return settings();
   const tab=current;
   const prompt=$('prompt').value.trim();
+  if ((!config?.model || offline) && (resume || !closeRequest(prompt)?.direct)) return settings();
   if (resume?!view.paused:!prompt) return;
   busy=true;
   errorText='';
   update();
   try {
     await command('start',{windowId:win.id,url:tab.url,background:$('background').checked,prompt,resume,
-      base:config.base,model:config.model});
+      base:config?.base,model:config?.model});
     if (!resume) {
       if (tab.id===current?.id) $('prompt').value='';
       const draft=drafts.get(tab.id);
@@ -204,7 +229,7 @@ $('stop').onclick=()=>control('stop');
 $('resume').onclick=()=>start(true);
 $('background').onchange=remember;
 $('liveForm').onsubmit=e=>{e.preventDefault();start();};
-$('prompt').oninput=remember;
+$('prompt').oninput=()=>{remember();if (offline) update();};
 $('prompt').onkeydown=e=>{
   if (e.key==='Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();

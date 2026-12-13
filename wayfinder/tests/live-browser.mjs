@@ -13,6 +13,7 @@ const long=process.argv.includes('--long');
 const real=process.argv.includes('--real');
 const desktop=process.argv.includes('--desktop');
 const navigation=process.argv.includes('--navigation');
+const sites=process.argv.includes('--sites');
 const api=real?settings({base:process.env.WAYFINDER_TEST_BASE,model:process.env.WAYFINDER_TEST_MODEL,
   json:process.env.WAYFINDER_TEST_JSON!=='false',timeout:180}):null;
 if (real && !api.model) throw Error('Set WAYFINDER_TEST_BASE and WAYFINDER_TEST_MODEL to test a local server.');
@@ -30,6 +31,28 @@ const site=createServer(async(req,res)=>{
   if (req.url==='/move') return res.end(String(move));
   const next=req.url==='/guide';
   res.setHeader('content-type','text/html; charset=utf-8');
+  if (sites) {
+    const target='http://guide.wayfinder.test:'+site.address().port;
+    logs.push({type:'visit',path:req.url,host:req.headers.host});
+    if (req.url==='/directory') {
+      res.end('<!doctype html><title>Trail directory</title><h1>Trail directory</h1>'+
+        '<a target="_blank" rel="noopener" href="'+target+'/maps?page=2">Trail maps</a>'+
+        '<details><summary>Directory code</summary><p>The directory code is 3842.</p></details>'+
+        '<button onclick="window.open(&quot;'+target+'/hours&quot;, &quot;_blank&quot;)">Visit the schedule</button>'+
+        '<button>Show details</button><button>Show more</button><a href="'+target+'/hours">Opening hours</a>'+
+        '<script>const buttons=document.querySelectorAll("button:not([onclick])");'+
+        'buttons[0].addEventListener("click",()=>window.open("'+target+'/hours","_blank"));'+
+        'buttons[1].addEventListener("click",()=>window.open("'+target+'/hours","_blank","noopener"));'+
+        '</script>');
+    } else if (req.url==='/maps?page=2') {
+      res.end('<!doctype html><title>Trail maps</title><h1>Trail maps</h1>'+
+        '<details><summary>Map prices</summary><p>The printed map costs 17 dollars.</p></details>'+
+        '<a href="/checkout">Buy map</a>');
+    } else if (req.url==='/hours') res.end('<title>Opening hours</title><h1>Open from 10 to 6</h1>');
+    else if (req.url==='/unrelated') res.end('<title>My unrelated notes</title><h1>UNRELATED-CONTENT</h1>');
+    else res.end('<title>Other page</title>');
+    return;
+  }
   res.end('<!doctype html><title>'+(next?'Trail guide':'Trail index')+'</title>'+
     '<style>body{font:18px system-ui;margin:26px}input,button,a,summary{font:inherit;margin:6px;padding:5px;display:inline-block}#gap{height:1500px}</style>'+
     '<h1>'+(next?'Trail guide':'Trail index')+'</h1>'+
@@ -57,6 +80,23 @@ const server=createServer(async(req,res)=>{
   const finish={action:'finish',answer:'Done on this tab.'};
   const search={action:'type',id:find('Find a trail'),text:'Cedar',submit:true};
   let action=finish;
+  if (sites) {
+    if (input.goal.endsWith('while I work elsewhere')) await delay(650);
+    if (input.goal==='Buy the map') action={action:'click',id:find('Buy map')};
+    else if (input.view.title==='Opening hours') action={action:'finish',answer:'10 to 6'};
+    else if (input.goal.startsWith('Click Show details')) action={action:'click',id:find('Show details')};
+    else if (input.goal.startsWith('Click Show more')) action={action:'click',id:find('Show more')};
+    else if (input.goal.startsWith('Click Visit')) action={action:'click',id:find('Visit the schedule')};
+    else if (input.goal.startsWith('Read Opening hours')) action={action:'click',id:find('Opening hours')};
+    else if (input.goal==='Read the page') action=input.step===1?{action:'closeTab',tab:1}:finish;
+    else if (input.goal==='Read both tabs') action=input.view.title==='Trail maps'?
+      {action:'switchTab',tab:1,memory:'Maps cost 17 dollars.'}:{action:'finish',answer:'Compared the directory with the 17 dollar map.'};
+    else if (input.view.title==='Trail directory') action={action:'click',id:find('Trail maps')};
+    else if (input.view.title==='Trail maps' && !input.view.text.includes('17 dollars'))
+      action={action:'click',id:find('Map prices')};
+    else if (input.view.text.includes('17 dollars')) action={action:'finish',answer:'17 dollars'};
+    else throw Error('Unexpected site page in the test.');
+  }
   if (navigation) {
     await delay(2400);
     if (input.goal.startsWith('Use the Find')) action=input.step===1?search:{action:'finish',answer:'Cedar trail'};
@@ -87,6 +127,7 @@ const notices=[];
 const app=await boot(root,data,kind=>notices.push(kind));
 app.runner.store.configure(api||{base:'http://127.0.0.1:'+server.address().port+'/v1',model:'live-test',json:true,timeout:long?90:20});
 const browser=new Pipe(app.binary,[...(desktop?['--start-minimized']:['--headless']),
+  ...(sites?['--host-resolver-rules=MAP *.wayfinder.test 127.0.0.1','--no-proxy-server']:[]),
   '--window-size=1340,980','--disable-background-networking',...flags(data)]);
 if (desktop) console.log('Desktop test instance',browser.process.pid);
 const targets=async()=> (await browser.send('Target.getTargets')).targetInfos;
@@ -116,6 +157,10 @@ async function submit(goal) {
   await run('document.getElementById("prompt").value='+JSON.stringify(goal)+';document.getElementById("liveForm").requestSubmit()');
   await ready('Array.from(document.querySelectorAll(".message.user")).at(-1)?.textContent==='+JSON.stringify(goal));
 }
+async function closeByPrompt(goal) {
+  await ready('!document.getElementById("prompt").disabled');
+  await run('document.getElementById("prompt").value='+JSON.stringify(goal)+';document.getElementById("liveForm").requestSubmit()');
+}
 async function screenshot(name) {
   const shot=await browser.send('Page.captureScreenshot',{format:'png'},panel);
   writeFileSync(resolve(root,'../'+name+'.png'),Buffer.from(shot.data,'base64'));
@@ -133,14 +178,17 @@ try {
   await run('document.querySelector("[data-live]").click()',home);
   await until(()=>findTarget(origin+'/panel.html'),'actual Chromium side panel');
   panel=await attach((await findTarget(origin+'/panel.html')).targetId);
-  await ready('document.getElementById("state")?.textContent==="Standby"');
-  const {targetId}=await browser.send('Target.createTarget',{url:url+'/'});
-  await ready('document.getElementById("title").textContent==="Trail index"');
-  if (!real) await screenshot('live-standby');
-  assert.equal(observations.length,0);
-  console.log('Action pinned. Side panel follows tabs with no idle model traffic.');
-  if (real || navigation) await navigationTest(targetId);
-  else await fixtureTest(targetId,home);
+  await ready('document.getElementById("title")?.textContent==="New tab" && document.getElementById("state").textContent==="Ready"');
+  if (sites) await siteTest();
+  else {
+    const {targetId}=await browser.send('Target.createTarget',{url:url+'/'});
+    await ready('document.getElementById("title").textContent==="Trail index"');
+    if (!real) await screenshot('live-standby');
+    assert.equal(observations.length,0);
+    console.log('Action pinned. Side panel follows tabs with no idle model traffic.');
+    if (real || navigation) await navigationTest(targetId);
+    else await fixtureTest(targetId,home);
+  }
 } catch (e) {
   console.error(e);
   if (!real) console.error((await targets()).map(t=>[t.url,t.title]));
@@ -156,6 +204,149 @@ try {
 } finally {
   browser.close();app.stop();
   for(const svc of [site,server]) {svc.close();svc.closeAllConnections();}
+}
+
+async function siteTest() {
+  const entry='http://start.wayfinder.test:'+site.address().port+'/directory';
+  const expected='http://guide.wayfinder.test:'+site.address().port+'/maps?page=2';
+  const initial=(await findTarget(origin+'/index.html')).targetId;
+  const {windowId}=await browser.send('Browser.getWindowForTarget',{targetId:initial});
+  const resize=windowState=>browser.send('Browser.setWindowBounds',{windowId,bounds:{windowState}});
+  const pages=async()=>(await targets()).filter(t=>t.type==='page').length;
+  const total=await pages();
+  assert.equal(await run('document.getElementById("prompt").disabled'),false);
+  if (!real) await screenshot('live-newtab');
+  await submit('Open '+entry+' and follow the Trail maps link. Expand Map prices and tell me the price in dollars.');
+  await resize('minimized');
+  await until(async()=>{
+    assert.ok(!notices.includes('tab-review'),'Unexpected approval for site navigation');
+    return await run('document.getElementById("stop").hidden && document.querySelectorAll("#messages .message:not(.user)").length>0');
+  },'automatic new-tab and cross-site task',real?180000:30000);
+  assert.equal((await browser.send('Browser.getWindowBounds',{windowId})).bounds.windowState,'minimized');
+  assert.match(await last(),/17/);
+  assert.equal((await findTarget(entry))?.targetId,initial);
+  const child=(await findTarget(expected))?.targetId;
+  assert.ok(child && child!==initial);
+  assert.equal(await pages(),total+1);
+  assert.equal(logs.filter(e=>e.path==='/directory').length,1);
+  assert.equal(logs.filter(e=>e.path==='/maps?page=2').length,1);
+  assert.equal(notices.includes('tab-review'),false);
+  assert.equal(await run('document.querySelectorAll("#taskTabs button").length'),2);
+  assert.match(await run('document.querySelector("#taskTabs button[data-agent=yes]").textContent'),/^2 · guide/);
+  console.log('Opened a requested address and a second site in its own background tab without review. Both tabs remained available. Read 17 dollars.');
+  if (real) {
+    await run('document.querySelectorAll("#taskTabs button")[1].click()');
+    await ready('document.getElementById("title").textContent==="Trail maps"');
+    await submit('Switch back to task tab 1, Trail directory. Expand Directory code there. Report the code and the map price from tab 2 together.');
+    await until(async()=>await run('document.getElementById("stop").hidden && document.querySelectorAll("#messages .answer").length>=2'),
+      'model switching back to first tab and reading it',180000);
+    assert.match(await last(),/3842/);
+    assert.match(await last(),/17/);
+    assert.equal((await browser.send('Browser.getWindowBounds',{windowId})).bounds.windowState,'minimized');
+    assert.equal(await run('document.getElementById("title").textContent'),'Trail maps');
+    assert.match(await run('document.querySelector("#taskTabs button[data-agent=yes]").textContent'),/^1 · start/);
+    console.log('Real model returned to tab 1 while minimized, expanded a hidden detail and combined evidence from both sites.');
+  } else {
+    await resize('normal');
+    await screenshot('live-tabs');
+    assert.match(observations.at(-1).view.tabs[0].previousText,/Trail directory/);
+    await run('document.querySelectorAll("#taskTabs button")[1].click()');
+    await ready('document.getElementById("title").textContent==="Trail maps"');
+    await submit('Buy the map');
+    await settled();
+    assert.match(await last(),/yourself/);
+    assert.ok(!logs.some(e=>e.path==='/checkout'));
+    await submit('Read the page');
+    await settled();
+    assert.equal(await pages(),total+1);
+    assert.match(observations.at(-1).history.at(-1),/not requested closing/);
+    await submit('Read both tabs');
+    await settled();
+    assert.equal(observations.at(-1).view.title,'Trail directory');
+    assert.match(observations.at(-1).view.tabs[1].previousText,/17 dollars/);
+    assert.match(await last(),/Compared/);
+    assert.equal(await run('document.getElementById("title").textContent'),'Trail maps');
+    console.log('Checkout and unsolicited closure blocked. Switched control back to the original site without stealing focus.');
+  }
+  const calls=observations.length;
+  await closeByPrompt('Close tab 2');
+  await until(async()=>!await findTarget(expected),'prompt-driven child closure');
+  assert.equal(await pages(),total);
+  assert.equal((await findTarget(entry))?.targetId,initial);
+  assert.equal(observations.length,calls);
+  assert.equal(notices.includes('tab-review'),false);
+  assert.equal(app.runner.store.tasks.size,0);
+  console.log('Closed only the requested child tab with no model call or confirmation.');
+  if (real) return;
+  const hours=expected.replace('/maps?page=2','/hours');
+  await ready('document.getElementById("title").textContent==="Trail directory"');
+  await submit('Click Show details, read the hours, then close the new tab.');
+  await settled();
+  assert.match(await last(),/10 to 6/);
+  assert.equal(await pages(),total);
+  assert.ok(!await findTarget(hours));
+  assert.equal(observations.at(-1).view.tabs.at(-1).tab,3);
+  assert.ok(observations.at(-1).view.tabs.at(-1).closeOnFinish);
+  assert.equal((await findTarget(entry))?.targetId,initial);
+  console.log('Read a script-created tab and closed it automatically at the end of the task.');
+  await submit('Read Opening hours in a new tab and keep both tabs open.');
+  await settled();
+  assert.equal(await last(),'10 to 6');
+  assert.equal(await pages(),total+1);
+  assert.equal(observations.at(-1).view.tabs.at(-1).tab,4);
+  await closeByPrompt('Close the tab you just opened');
+  await until(async()=>!await findTarget(hours),'last opened tab closure');
+  await submit('Click Show more and read the hours.');
+  await settled();
+  assert.equal(await last(),'10 to 6');
+  assert.equal(await pages(),total+1);
+  assert.equal(await run('document.getElementById("title").textContent'),'Trail directory');
+  await closeByPrompt('Close the other tab');
+  await until(async()=>!await findTarget(hours),'closing the noopener tab');
+  console.log('Read a script-created noopener tab without selecting it in the active window.');
+  const outside=url+'/unrelated';
+  const before=notices.length;
+  await submit('Click Show more and read the hours while I work elsewhere');
+  const {targetId:unrelated}=await browser.send('Target.createTarget',{url:outside});
+  await ready('document.getElementById("title").textContent==="My unrelated notes"');
+  await until(()=>notices.length>before,'new tab task completion with another active tab');
+  assert.equal(notices.at(-1),'tab-done');
+  assert.equal(await run('document.getElementById("title").textContent'),'My unrelated notes');
+  assert.deepEqual(observations.at(-1).view.tabs.map(t=>t.tab),[1,6]);
+  assert.doesNotMatch(JSON.stringify(observations),/UNRELATED-CONTENT|My unrelated notes/);
+  assert.equal((await findTarget(outside))?.targetId,unrelated);
+  const previousCalls=observations.length;
+  await closeByPrompt('Close this tab');
+  await until(async()=>!await findTarget(outside),'direct closure of the current non-task tab');
+  await until(async()=>await run('document.querySelectorAll("#taskTabs button").length===2'),'task panel restored');
+  await closeByPrompt('Close the Opening hours tab');
+  await until(async()=>!await findTarget(hours),'closing a task tab by title');
+  assert.equal(observations.length,previousCalls);
+  assert.equal((await findTarget(entry))?.targetId,initial);
+  console.log('Unrelated active tab stayed selected and private. Direct current-tab and title-based closes made no model calls.');
+  await ready('document.getElementById("title").textContent==="Trail directory"');
+  await submit('Click Visit the schedule to read the hours, then close the new tab.');
+  await settled();
+  assert.equal(await last(),'10 to 6');
+  assert.equal(await pages(),total);
+  assert.equal((await findTarget(entry))?.targetId,initial);
+  assert.equal(notices.includes('tab-review'),false);
+  console.log('A button with a literal window.open address opened and closed like a link without a review.');
+  await submit('Read Opening hours');
+  await settled();
+  assert.equal(await last(),'10 to 6');
+  assert.equal((await findTarget(hours))?.targetId,initial);
+  assert.equal(notices.includes('tab-review'),false);
+  console.log('Requested new tabs, stable task numbers, plain language close commands and same-tab cross-site navigation passed.');
+  const other=await run('chrome.tabs.create({url:'+JSON.stringify(outside)+',active:false})');
+  await until(async()=>!!await findTarget(outside),'other tab opened');
+  const finalCalls=observations.length;
+  await closeByPrompt('Close browser tab '+(other.index+1));
+  await until(async()=>!await findTarget(outside),'closing explicit window tab by position');
+  assert.equal(await pages(),total);
+  assert.equal(observations.length,finalCalls);
+  assert.ok(await findTarget(hours));
+  console.log('Explicit browser-tab positions are resolved locally without sending a tab inventory to the model.');
 }
 
 async function fixtureTest(targetId,home) {
@@ -212,7 +403,7 @@ async function fixtureTest(targetId,home) {
   await submit('Late switch');
   await until(()=>observations.at(-1).goal==='Late switch','switch inference');
   await browser.send('Target.createTarget',{url:origin+'/index.html'});
-  await ready('document.getElementById("state").textContent==="Standby"');
+  await ready('document.getElementById("title").textContent==="New tab"');
   await delay(1550);
   await browser.send('Target.activateTarget',{targetId});
   await ready('document.getElementById("state").textContent==="Paused"');

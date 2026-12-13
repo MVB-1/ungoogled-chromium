@@ -53,9 +53,11 @@ test('disallow arbitrary code, coordinates, selectors, keyboard shortcuts and ma
   assert.equal(allowed.url,undefined);
   assert.equal(allowed.js,undefined);
 });
-test('navigation rules require review on uncertain destinations and controls',()=>{
+test('ordinary links open without approval, while uncertain controls still require review',()=>{
   for (const change of [{href:'https://another.example/'},{href:site+'?q=a'},{custom:true},
-    {inForm:true},{href:site+'?id=2',expands:true}]) assert.equal(policy(click,onLink(change)).review,true);
+    {inForm:true},{href:site+'?id=2',expands:true}]) assert.equal(policy(click,onLink(change)).review,false);
+  assert.equal(policy(click,onLink({custom:true})).navigateTo,link.href);
+  assert.equal(policy(click,onLink({href:'https://another.example/'})).navigateTo,'https://another.example/');
   assert.equal(policy({...click,id:3},view).review,true);
   assert.equal(policy(click,onLink({role:'summary',name:'Map prices',href:null})).review,false);
   assert.equal(policy(click,onLink({role:'button',name:'Next page',href:null})).review,false);

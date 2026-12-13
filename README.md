@@ -1,6 +1,8 @@
 # Wayfinder for Windows
 
-This fork of ungoogled-chromium adds an agent to the Windows browser toolbar. Connect a local chat model, open a website, press **Ctrl+Shift+Y**, and describe what you want done. The agent reads the page and uses mouse and keyboard input in that tab. With **Run in background** on, you can use another tab, close the panel, or minimize the browser. Keep the task tab open. Review any proposed typing and take over for sensitive actions.
+This fork of ungoogled-chromium adds a local agent to the Windows browser toolbar. Connect a local chat model and press **Ctrl+Shift+Y** on a website or new tab. The agent can open sites, follow links into new tabs and use mouse and keyboard input while you work elsewhere. Leave **Run in background** on to switch tabs, close the panel or minimize the browser.
+
+Try “Open the guide in a new tab and compare it with this page.” The panel numbers the tabs in the task. Ordinary links open automatically. “Close tab 2” closes that task tab without confirmation. Typing still requires your approval. Handle purchases, messages and account changes yourself.
 
 For research, monitoring and drafts that can continue after every window closes, start a task in the new-tab workspace. The Windows tray agent saves progress and source material locally.
 

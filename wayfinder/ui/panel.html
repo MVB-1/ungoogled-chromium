@@ -20,15 +20,20 @@
     <div><small id="domain">Current tab</small><b id="title">Looking for a page…</b></div>
     <span class="status" id="state">Ready</span>
   </section>
+  <nav id="taskTabs" aria-label="Task tabs" hidden></nav>
   <div id="feed">
     <section id="intro">
       <div class="scene" aria-hidden="true"></div>
-      <h1>How can I help<br>on this page?</h1>
+      <h1 id="introTitle">How can I help on this page?</h1>
       <p id="explain">I can read this tab, open links, scroll and type while you watch.</p>
       <div id="suggestions">
         <button class="suggest" data-example="Summarize this page using only the visible evidence. Scroll if needed."><i data-icon="source"></i>Summarize this page<i data-icon="arrow"></i></button>
         <button class="suggest" data-example="Find and open the link to "><i data-icon="link"></i>Find and open a link<i data-icon="arrow"></i></button>
         <button class="suggest" data-example="Use this page’s search box to search for "><i data-icon="globe"></i>Search on this site<i data-icon="arrow"></i></button>
+      </div>
+      <div id="starters" hidden>
+        <button class="suggest" data-example="Open "><i data-icon="globe"></i>Open a website<i data-icon="arrow"></i></button>
+        <button class="suggest" data-example="Open wikipedia.org and find "><i data-icon="source"></i>Look up a topic on Wikipedia<i data-icon="arrow"></i></button>
       </div>
     </section>
     <section id="messages" aria-live="polite" aria-label="Conversation"></section>

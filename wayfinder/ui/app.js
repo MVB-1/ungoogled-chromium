@@ -167,11 +167,6 @@ async function create(demo=false) {
     toast('Review the public query, then start the task.');
     return;
   }
-  if (!demo && urls.length && $('sourcesBox').hidden) {
-    setBox('sourcesBox',true,true);
-    toast('Review the starting pages, then start the task.');
-    return;
-  }
   $('run').disabled=$('demo').disabled=true;
   try {
     const {id}=await call('create',{demo,goal:$('goal').value,urls,query,limit:$('steps').value,hours:$('hours').value,

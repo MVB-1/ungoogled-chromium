@@ -73,14 +73,26 @@ export function tabView(request) {
       ['password','file','tel','email'].includes(el.type) || secret.test(el.getAttribute('autocomplete')||''));
     const search=type==='search' || role==='searchbox' ||
       !!node.closest('[role=search]') || /\bsearch\b/i.test(name+' '+intent);
-    const href=tag==='a'?node.href:null;
+    let href=tag==='a'?node.href:null;
+    let target=tag==='a'?(node.target||document.querySelector('base[target]')?.target||''):'';
+    // Some sites use a button for a link. Accept only a single, literal
+    // window.open call and navigate directly, without executing its script.
+    if (!form && (tag==='button'||tag==='a')) {
+      const handler=attr('onclick')?.trim();
+      const popup=handler?.match(/^(?:return\s+)?window\.open\(\s*(["'])([^"'\\\s]+)\1(?:\s*,\s*["']_blank["'](?:\s*,\s*["'](?:noopener|noreferrer|noopener,noreferrer)["'])?)?\s*\)\s*;?(?:\s*return\s+false\s*;?)?$/i);
+      if (popup) {
+        try {href=new URL(popup[2],document.baseURI).href;target='_blank';}
+        catch {return;}
+      }
+    }
+    const newTab=!!target && !['_self','_parent','_top'].includes(target.toLowerCase?.());
     const filled=editable && !!(node.isContentEditable?node.textContent:node.value);
     const expanded=attr('aria-expanded') ?? (tag==='summary'?String(!!node.parentElement?.open):undefined);
     return {role,name,x,y,href:typeof href==='string'?href:null,intent,editable:editable && !node.readOnly,
       currentPage:typeof href==='string' && href===location.href && !location.hash,
       formURL,privateForm,formTarget:form && (attr('formtarget')||form.getAttribute('target')),
       search,filled,expanded,expands:expanded!==undefined,checked:node.checked ?? attr('aria-checked') ?? undefined,
-      download:node.hasAttribute('download'),custom:node.hasAttribute('onclick')||!!node.target && node.target!=='_self',
+      download:node.hasAttribute('download'),custom:node.hasAttribute('onclick')||node.hasAttribute('ping'),newTab,
       submit:!!form && ['submit','reset','image'].includes(node.type),inForm:!!form};
   }
   if (request.kind==='snapshot') {

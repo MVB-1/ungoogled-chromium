@@ -11,14 +11,16 @@ const root=resolve(import.meta.dirname,'../../build/Wayfinder');
 const data=mkdtempSync(resolve(root,'../upgrade-profile-'));
 const panel=join(data,'Panel');
 mkdirSync(panel);
-const {key,name}=JSON.parse(readFileSync(join(root,'UI','manifest.json')));
+const {key,name,version}=JSON.parse(readFileSync(join(root,'UI','manifest.json')));
+const previous=process.argv.includes('--previous')?'1.1.0':'1.0.0';
 writeFileSync(join(panel,'manifest.json'),JSON.stringify({
-  key,name,manifest_version:3,version:'1.0.0',action:{default_title:name},
-  permissions:['sidePanel','contextMenus','activeTab','storage'],
-  background:{service_worker:'worker.js'},side_panel:{default_path:'index.html?panel'}
+  key,name,manifest_version:3,version:previous,action:{default_title:name},
+  permissions:['sidePanel','contextMenus','storage',...(previous==='1.0.0'?['activeTab']:['tabs','debugger'])],
+  background:{service_worker:'worker.js'},side_panel:{default_path:previous==='1.0.0'?'index.html?panel':'panel.html'}
 }));
 writeFileSync(join(panel,'worker.js'),'chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true});');
 writeFileSync(join(panel,'index.html'),'<title>Previous version</title>');
+writeFileSync(join(panel,'panel.html'),'<title>Previous panel</title>');
 
 async function launch(upgraded) {
   const mode=process.argv.includes('--desktop')?'--start-minimized':'--headless';
@@ -33,9 +35,10 @@ async function launch(upgraded) {
       if (upgraded && worker && page?.title==='Wayfinder' && page.url===origin+'/index.html') {
         const {sessionId}=await browser.send('Target.attachToTarget',{targetId:page.targetId,flatten:true});
         const state=await browser.send('Runtime.evaluate',{expression:
-          '(async()=>({panel:(await chrome.sidePanel.getOptions({})).path,pinned:(await chrome.action.getUserSettings()).isOnToolbar}))()',
+          '(async()=>({version:chrome.runtime.getManifest().version,targets:!!chrome.webNavigation?.onCreatedNavigationTarget,'+
+          'panel:(await chrome.sidePanel.getOptions({})).path,pinned:(await chrome.action.getUserSettings()).isOnToolbar}))()',
           awaitPromise:true,returnByValue:true},sessionId);
-        assert.deepEqual(state.result.value,{panel:'panel.html',pinned:true});
+        assert.deepEqual(state.result.value,{version,targets:true,panel:'panel.html',pinned:true});
         return;
       }
       await delay(150);
@@ -55,7 +58,7 @@ writeFileSync(prefs,JSON.stringify(settings));
 const app=await boot(root,data,()=>{});
 try {
   await launch(true);
-  console.log('Workspace, agent button and side panel ready on the first 1.0 upgrade launch.');
+  console.log('Workspace, agent button, tab tracking and side panel ready on the first '+previous+' to '+version+' upgrade launch.');
   await launch(true);
   console.log('Workspace and side panel ready after restart.');
 } finally {app.stop();}

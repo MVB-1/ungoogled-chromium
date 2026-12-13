@@ -93,6 +93,27 @@ test('model requests handle JSON mode rejection, bearer keys and local redirect 
   assert.equal(mode,2);
   await assert.rejects(listModels({base:base+'/redirect'},'LOCAL'),Retry);
 });
+test('a public starting page in the task opens without a second approval step',async t=>{
+  const {create,tick,downloads,current}=setup(t);
+  const id=create({goal:'Open news.example and summarize it'});
+  assert.deepEqual(current(id).seeds,[sample]);
+  await tick(id);
+  assert.deepEqual(downloads,[sample]);
+  assert.equal((await tick(id)).state,'complete');
+});
+test('research can open a named homepage, never a model-generated path or an unrelated host',async t=>{
+  const {create,tick,downloads}=setup(t,[{action:'open',site:'wikipedia.org'}]);
+  const id=create({goal:'Research rivers on Wikipedia'});
+  await tick(id);await tick(id);
+  assert.deepEqual(downloads,['https://wikipedia.org/']);
+  assert.equal((await tick(id)).state,'complete');
+  for (const site of ['https://wikipedia.org/?q=private','https://unrelated.org/','https://localhost/']) {
+    const blocked=setup(t,[{action:'open',site}]);
+    const task=blocked.create({goal:'Use Wikipedia'});
+    await blocked.tick(task);await blocked.tick(task);
+    assert.deepEqual(blocked.downloads,[]);
+  }
+});
 test('only the observed link number is followed, even if the model supplies an arbitrary URL',async t=>{
   const {create,tick,downloads}=setup(t,[{action:'follow',link:1,url:'https://untrusted.example/private',memory:'fact [1]'}]);
   const id=create({urls:[sample]});
