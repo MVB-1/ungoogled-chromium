@@ -1,16 +1,26 @@
 import './live-worker.mjs';
 
 chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true});
-// A cold browser can begin navigating before the unpacked panel is registered.
-// Retry only the launcher's own marked tab after registration.
-async function finishLaunch() {
-  const target=chrome.runtime.getURL('index.html#launch');
-  for (const tab of await chrome.tabs.query({})) {
-    if (tab.url===target || tab.pendingUrl===target)
-      await chrome.tabs.update(tab.id,{url:chrome.runtime.getURL('index.html')});
-  }
+// Registration and the first tab can arrive in either order, especially
+// when Chromium replaces an older worker during a profile upgrade.
+const launchURL=chrome.runtime.getURL('index.html#launch');
+function recoverTab(tab) {
+  if (tab.url!==launchURL && tab.pendingUrl!==launchURL) return;
+  if (tab.pendingUrl && tab.pendingUrl!==launchURL) return;
+  chrome.tabs.update(tab.id,{url:chrome.runtime.getURL('index.html')}).catch(()=>{});
 }
+async function finishLaunch() {
+  for (const tab of await chrome.tabs.query({url:chrome.runtime.getURL('index.html*')})) recoverTab(tab);
+}
+chrome.tabs.onCreated.addListener(recoverTab);
+chrome.tabs.onUpdated.addListener((id,change,tab)=>{
+  if (change.status==='complete' || change.url===launchURL) recoverTab(tab);
+});
 chrome.runtime.onStartup.addListener(finishLaunch);
+// The old worker might have received the startup event. Recheck the
+// launcher marker after the replacement module starts as well.
+setTimeout(finishLaunch,400);
+setTimeout(finishLaunch,1800);
 chrome.runtime.onInstalled.addListener(()=>{
   finishLaunch();
   chrome.contextMenus.removeAll(()=>{

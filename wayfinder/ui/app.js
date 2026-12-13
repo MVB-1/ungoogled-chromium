@@ -2,6 +2,19 @@ import { $,all,element as el,call,toast,names } from './client.js';
 import { detailRenderer } from './detail.js';
 import { icon } from './icons.js';
 
+// A warm activation can be the first page served by the updated extension
+// when an older worker handled the cold start. Recover only marked launch
+// errors, leaving all ordinary tabs and existing workspace drafts alone.
+if (location.hash==='#launch') {
+  const marker=location.href;
+  history.replaceState(null,'',location.pathname);
+  const here=await chrome.tabs.getCurrent();
+  for (const t of await chrome.tabs.query({})) {
+    if (t.id!==here?.id && t.url===marker && t.title===marker && !t.pendingUrl)
+      chrome.tabs.update(t.id,{url:chrome.runtime.getURL('index.html')}).catch(()=>{});
+  }
+}
+
 all('[data-icon]').forEach(n=>n.prepend(icon(n.dataset.icon)));
 let data, selected='', request=0, listKey, clearKey=false;
 const detail=detailRenderer(async input=>{

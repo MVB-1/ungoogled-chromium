@@ -124,13 +124,14 @@ After building the standard distribution, run the following commands from the re
 ```powershell
 .\build\Wayfinder\Runtime\node.exe --test wayfinder/tests/*.test.mjs
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/browser.mjs
+.\build\Wayfinder\Runtime\node.exe wayfinder/tests/upgrade.mjs
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --long
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/endurance.mjs
 ```
 
 The unit tests cover model protocol, URL checks, command boundaries, retries, search authorization, cancellation, restart and persistence. The browser test runs the packaged engine in a temporary profile against a local model fixture, verifies cold launch, new tabs, sources and decline handling, and checks completion with the browser closed. The endurance test takes about two minutes. It restarts the runner, checks that an unchanged page stays pending, and verifies exactly one report after a simulated page changes. The tests do not use your browser profile or require a model download.
 
-The live test opens the Chromium side panel in another temporary profile. A synthetic site verifies trusted input, hidden tabs, minimization, closed-panel operation, completion notifications, private field exclusion, stale targets, handoff, Stop and manual takeover. The `--long` option inserts a 38-second model delay during the closed-panel test.
+The upgrade test installs a previous-version extension fixture and checks the workspace, agent button and side panel on the first upgraded launch and a subsequent restart. The live test opens the Chromium side panel in another temporary profile. A synthetic site verifies trusted input, hidden tabs, minimization, closed-panel operation, completion notifications, private field exclusion, stale targets, handoff, Stop and manual takeover. The `--long` option inserts a 38-second model delay during the closed-panel test.
 
 To repeat the search and unattended navigation with a real local chat model, use an unauthenticated loopback test server. Only synthetic data is used. Replace the model ID and API base below with values for that server.
 
