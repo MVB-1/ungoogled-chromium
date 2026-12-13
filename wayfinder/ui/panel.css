@@ -14,8 +14,15 @@ header button{color:#476960}
 .return b{font-size:11px;display:block;font-weight:500}
 .other .end{font-size:11px;padding:6px 8px;background:#fffaf5;color:#973f29}
 .other[data-phase=Review]{background:#f9ecd3}
-#mode{display:flex;align-items:center;gap:7px;cursor:pointer;margin:0 4px 9px;font-size:12px;color:#315852;font-weight:550}
-#mode i{width:15px;height:15px;margin-left:auto}
+#mode{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:7px;margin:0 2px 9px;font-size:12px;color:#315852;font-weight:550}
+#mode label{display:flex;gap:6px;margin:0;align-items:center;cursor:pointer;font-size:12px}
+#mode svg{width:15px;height:15px}
+#mode .senses{display:flex;align-items:center;border:1px solid #cedbd1;background:#ecf0e9;border-radius:10px;padding:2px}
+#mode button{border-radius:7px;font-size:12px;font-weight:550;line-height:1.35;padding:5px 10px;gap:5px;color:#4e6761}
+#mode button[aria-pressed=true]{color:white;background:var(--accent);box-shadow:0 1px 2px #263d3920}
+#mode button:disabled{opacity:1}
+#mode button[aria-pressed=false]:disabled{opacity:.58}
+@media (max-width:331px){#mode button{padding:5px 7px}#mode label{font-size:11px}#mode{margin-inline:0}}
 #background{appearance:auto;width:15px;height:15px;margin:0;accent-color:#135b53}
 #mode:has(:disabled){cursor:default}
 .context{display:flex;gap:11px;align-items:center;border-block:1px solid var(--line);padding:12px 17px;background:#f1f3eb;flex-shrink:0}

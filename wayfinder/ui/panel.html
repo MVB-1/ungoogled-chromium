@@ -50,11 +50,16 @@
     </section>
     <section id="notice" hidden></section>
     <button id="connect" class="outline" hidden><i data-icon="cpu"></i>Connect a local model<i data-icon="arrow"></i></button>
-    <label id="mode" title="Keep this tab open. You can switch tabs, close the panel or minimize the browser.">
-      <input type="checkbox" id="background" checked>
-      <span>Run in background</span>
-      <i data-icon="layers"></i>
-    </label>
+    <div id="mode">
+      <div class="senses" role="group" aria-label="How the agent sees the tab">
+        <button type="button" id="visionMode" data-icon="watch" aria-pressed="true" title="Use screenshots and a local vision model">Vision</button>
+        <button type="button" id="textMode" aria-pressed="false" title="Use visible page text and controls with a text model">Text</button>
+      </div>
+      <label title="Keep this tab open. You can switch tabs, close the panel or minimize the browser.">
+        <input type="checkbox" id="background" checked>
+        <span>Run in background</span>
+      </label>
+    </div>
     <form id="liveForm">
       <textarea id="prompt" aria-label="Prompt for this tab" rows="2" maxlength="3200" required autofocus placeholder="Ask me to work in this tab…"></textarea>
       <div class="row">
@@ -65,7 +70,7 @@
         <button id="send" class="primary" title="Send (Enter)" aria-label="Send prompt"><i data-icon="up"></i></button>
       </div>
     </form>
-    <p id="privacy"><i data-icon="shield"></i><span id="privacyText">Ordinary clicks run automatically. Your local model sees visible text. Typing needs approval.</span></p>
+    <p id="privacy"><i data-icon="shield"></i><span id="privacyText">Your local model sees screenshots of the task tab. Typing needs approval.</span></p>
   </div>
   <script type="module" src="panel.js"></script>
 </body>

@@ -1,8 +1,8 @@
 import {usable,browseAddress,requestedSite,sitesInGoal,home} from './sites.mjs';
 import {requestsNewTab} from './tab-commands.mjs';
 export {usable};
-// A live plan can select a control or a site from the user's request. It
-// cannot supply coordinates, selectors, arbitrary key sequences or scripts.
+// Text mode supplies a listed control. Vision supplies just the safety
+// record for its selected point. Neither can run model-supplied code.
 const sensitive = /\b(?:sign\s*(?:in|up|out)|log\s*(?:in|out)|authenticate|password|passcode|captcha|verify|credit card|billing|cvv|checkout|pay(?:ment)?|purchase|place order|buy|add to (?:cart|bag)|subscribe|unsubscribe|book now|donate|transfer|delete|remove|archive|report|block|post|publish|send|share|upload|download|install|attach|accept|allow|authorize|confirm|agree|join|follow|like|invite|submit|save|apply changes|create account|connect wallet|reset|revoke|redeem)\b/i;
 // A site can use arbitrary labels and JavaScript for ordinary browsing.
 // Review an input for a specific effect, never for an unfamiliar label.

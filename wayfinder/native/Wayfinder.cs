@@ -8,7 +8,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Wayfinder")]
 [assembly: AssemblyProduct("Wayfinder Browser")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 internal sealed class Wayfinder : ApplicationContext {
     private readonly string root = AppDomain.CurrentDomain.BaseDirectory;

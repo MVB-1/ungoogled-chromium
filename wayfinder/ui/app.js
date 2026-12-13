@@ -193,6 +193,7 @@ function openConfig() {
   const config=data.config;
   $('base').value=config.base;
   $('modelId').value=config.model;
+  $('visionModel').value=config.visionModel||'';
   $('timeout').value=config.timeout;
   $('json').checked=config.json;
   $('key').value='';
@@ -205,12 +206,21 @@ function openConfig() {
   $('prefs').showModal();
 }
 all('[data-config]').forEach(b=>b.onclick=openConfig);
-$('prefs').onclose=()=>{$('key').value='';};
+let imageCheck;
+function resetCheck() {
+  imageCheck?.abort();
+  imageCheck=null;
+  $('testVision').disabled=false;
+  report('');
+}
+$('prefs').onclose=()=>{resetCheck();$('key').value='';};
+$('settings').addEventListener('input',resetCheck);
 $('forget').onclick=()=>{
   clearKey=true;
   $('key').value='';
   $('key').placeholder='Leave empty for local servers';
   $('forget').hidden=true;
+  resetCheck();
 };
 $('base').oninput=()=>{
   $('models').replaceChildren();
@@ -218,18 +228,21 @@ $('base').oninput=()=>{
   $('forget').click();
   report('');
 };
-$('choices').onchange=()=>{$('modelId').value=$('choices').value;};
+$('choices').onchange=()=>{resetCheck();$('modelId').value=$('choices').value;};
 all('[data-port]').forEach(b=>b.onclick=()=>{
   $('base').value='http://127.0.0.1:'+b.dataset.port+'/v1';
   $('base').oninput();
   $('modelId').value='';
+  $('visionModel').value='';
 });
 function connection() {
-  const config={base:$('base').value,model:$('modelId').value,timeout:$('timeout').value,json:$('json').checked};
+  const config={base:$('base').value,model:$('modelId').value,visionModel:$('visionModel').value,
+    timeout:$('timeout').value,json:$('json').checked};
   const key=$('key').value || (clearKey?'':undefined);
   return {config,key};
 }
 $('detect').onclick=async()=>{
+  resetCheck();
   const input=connection();
   $('detect').disabled=true;
   report('Looking for local models…');
@@ -244,6 +257,33 @@ $('detect').onclick=async()=>{
     report(models.length ? 'Connected · '+models.length+' model'+(models.length===1?'':'s')+' available. Select or edit the ID above.' : 'Server connected. Load a chat model and try again.');
   } catch (err) { report(err.message,true); }
   finally { $('detect').disabled=false; }
+};
+$('testVision').onclick=async()=>{
+  const input=connection();
+  if (!input.config.visionModel.trim() && !input.config.model.trim()) return report('Choose a model first.',true);
+  const check=imageCheck=new AbortController();
+  const canvas=document.createElement('canvas');
+  canvas.width=480;
+  canvas.height=180;
+  const ctx=canvas.getContext('2d');
+  const digits=String(1000+crypto.getRandomValues(new Uint32Array(1))[0]%9000);
+  ctx.fillStyle='#fff';
+  ctx.fillRect(0,0,480,180);
+  ctx.fillStyle='#102f2b';
+  ctx.textAlign='center';
+  ctx.font='bold 105px Arial';
+  ctx.fillText(digits,240,126);
+  $('testVision').disabled=true;
+  report('Checking a sample image with four digits…');
+  try {
+    const answer=await call('testVision',{...input,image:canvas.toDataURL('image/jpeg',.94)},check.signal);
+    if (imageCheck!==check) return;
+    if (answer.digits!==digits) report('The model could not read the test image. Choose an image-capable model and check its vision projector.',true);
+    else report('Vision ready · The model read all four digits correctly.');
+  } catch (error) {if (imageCheck===check) report(error.message,true);}
+  finally {
+    if (imageCheck===check) {imageCheck=null;$('testVision').disabled=false;}
+  }
 };
 $('settings').onsubmit=async e=>{
   e.preventDefault();

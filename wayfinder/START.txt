@@ -5,15 +5,24 @@ Agent next to it. This build is unsigned. It creates a separate browser profile.
 
 Start your local model server. Click Connect model. Choose LM Studio (1234) or
 Ollama (11434), or enter your OpenAI-compatible loopback /v1 base URL.
-Click Find models, choose a chat model, then Save settings. Optional API keys
-stay in memory until the agent exits. An offline demo works without a model.
+Click Find models and choose a model that accepts images. To use a separate
+model for screenshots, enter its ID under Vision model. Click Check vision to
+test a sample image, then Save settings. Optional API keys stay in memory until
+the agent exits. An offline demo works without a model.
 
 ON A WEBSITE OR A NEW TAB
 Click the Wayfinder toolbar icon or press Ctrl+Shift+Y. Send a prompt with Enter.
 Describe the result you want. The agent can open sites, follow links and click
 ordinary buttons like "View" without asking you to guide each step.
-The agent sends visible text and control labels to your local model and uses
-mouse and keyboard input. Chromium shows a debugging bar. Use trusted pages.
+
+Vision is the default. Your model sees screenshots of the task tab, reads images
+and points at what to click. Wayfinder sends mouse and keyboard input to that
+tab. Chromium shows a debugging bar. Select Text for a text-only model that uses
+visible page text and numbered controls. The panel remembers your choice.
+
+Screenshots can contain private information. Wayfinder covers common filled
+fields and keeps images out of saved tasks. A local server may log requests.
+Use trusted sites and a trusted model. Avoid unattended use on sensitive pages.
 
 WORK ACROSS TABS
 Try "Open the guide in a new tab, compare the pages, then close the new tab."

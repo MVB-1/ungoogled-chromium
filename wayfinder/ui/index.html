@@ -91,7 +91,7 @@
   <dialog id="prefs">
     <form id="settings">
       <div class="dialogHeader"><h2>Local model</h2><button type="button" class="icon" aria-label="Close" data-close data-icon="x"></button></div>
-      <p>Connect to an OpenAI-compatible server on this computer. Page text and tasks go to the server you choose.</p>
+      <p>Use an OpenAI-compatible server on this computer. Vision sends tab screenshots to your local model.</p>
       <div class="presets"><button type="button" data-port="1234">LM Studio</button><button type="button" data-port="11434">Ollama</button></div>
       <label>API base URL<input id="base" type="url" required autocomplete="off"></label>
       <label>API key <small>Optional · held in memory until exit</small><input id="key" type="password" autocomplete="off" maxlength="2048" placeholder="Leave empty for local servers"></label>
@@ -100,6 +100,8 @@
       <div class="fields"><input id="modelId" required placeholder="Type or discover a model" list="models" autocomplete="off"><button type="button" class="outline" id="detect">Find models</button></div>
       <datalist id="models"></datalist>
       <select id="choices" aria-label="Discovered models" hidden></select>
+      <label for="visionModel">Vision model <small>Optional · defaults to Model ID</small></label>
+      <div class="fields"><input id="visionModel" placeholder="Use the same model" list="models" autocomplete="off"><button type="button" class="outline" id="testVision" title="Send a synthetic image with four digits. No tab is captured.">Check vision</button></div>
       <p id="testReport" aria-live="polite"></p>
       <details><summary>Advanced</summary>
         <label>Response timeout in seconds<input type="number" id="timeout" min="15" max="1800"></label>
@@ -110,9 +112,10 @@
   </dialog>
   <dialog id="help">
     <div class="dialogHeader"><h2>How it works</h2><button class="icon" aria-label="Close" data-close data-icon="x"></button></div>
-    <h3>Connect a model</h3><p>Start LM Studio or Ollama, open model settings and select Find models. Pick a chat model that can return JSON.</p>
+    <h3>Connect a model</h3><p>Start LM Studio or Ollama, open model settings and select Find models. Pick a vision model that can return JSON. Check vision tests it with a four-digit image.</p>
+    <h3>See the page</h3><p>Vision sends screenshots of the task tab to the local model. It can see images, diagrams and controls drawn on a canvas. Screenshots may include private content. Use Text for a text-only model. The separate research and monitoring workspace uses a text reader.</p>
     <h3>Give it a starting point</h3><p>Add public URLs or a search query, or just describe a local draft. Right-click a page or link to add its address. The reader skips page scripts and never uses your signed-in cookies. For a page that requires JavaScript, select the relevant text and use the right-click menu to prepare a local summary.</p>
-    <h3>Start from any website or new tab</h3><p>Press the Wayfinder toolbar button or Ctrl+Shift+Y. Describe what you want to find. The agent reads visible text, follows links and clicks ordinary buttons like “View” without asking at each step. To take over, press Stop or cancel in Chromium’s debugging bar.</p>
+    <h3>Start from any website or new tab</h3><p>Press the Wayfinder toolbar button or Ctrl+Shift+Y. Choose Vision or Text and describe what you want to find. The agent follows links and clicks ordinary buttons like “View” without asking at each step. To take over, press Stop or cancel in Chromium’s debugging bar.</p>
     <h3>Use more than one tab</h3><p>Try “Open the guide in a new tab and compare both pages.” The panel numbers the task tabs and highlights the one the agent is using. “Close tab 2” closes that task tab immediately. “Close this tab” closes the one you’re viewing. To count from the left of this window, say “Close browser tab 2”.</p>
     <h3>Keep working in the background</h3><p>Leave Run in background on to switch tabs, close the panel or minimize the browser. Keep the task tabs open. Check progress in the panel from any tab. Typing still requires your approval.</p>
     <h3>Leave a research task running</h3><p>Tasks started in this workspace keep working in the system tray while the PC is awake, even with all windows closed. Reopening Wayfinder resumes unfinished research within its time limit.</p>

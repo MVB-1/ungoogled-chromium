@@ -15,7 +15,7 @@ export function tabView(request) {
   }
   if (!/^https?:$/.test(location.protocol) || (!request.background && document.visibilityState!=='visible')) return hidden;
   if (state?.manual) return {status:'manual'};
-  if (request.kind!=='snapshot' && (!state || request.generation!==state.generation || location.href!==state.href))
+  if (!['snapshot','visionStart'].includes(request.kind) && (!state || request.generation!==state.generation || location.href!==state.href))
     return stale;
   function focus() {
     let node=document.activeElement;
@@ -36,7 +36,7 @@ export function tabView(request) {
     if (!node || node.isContentEditable || node.matches(privateText) || node.querySelector(privateText)) return '';
     return node.innerText||'';
   }
-  function describe(node) {
+  function describe(node,point) {
     if (!node.isConnected || node.matches(':disabled,[aria-disabled="true"]') ||
         node.closest('template,[inert],[hidden],[aria-hidden="true"]')) return;
     if (!node.checkVisibility({opacityProperty:true,visibilityProperty:true})) return;
@@ -44,7 +44,7 @@ export function tabView(request) {
     const l=Math.max(rect.left,0), t=Math.max(rect.top,0);
     const r=Math.min(rect.right,innerWidth), b=Math.min(rect.bottom,innerHeight);
     if (r-l<4 || b-t<4) return;
-    const x=Math.floor((l+r)/2),y=Math.floor((t+b)/2);
+    const x=point?.x??Math.floor((l+r)/2),y=point?.y??Math.floor((t+b)/2);
     const top=hit(x,y);
     if (!top || !node.contains(top) || (top!==node && top.closest(selector)!==node)) return;
     const tag=node.localName;
@@ -60,7 +60,7 @@ export function tabView(request) {
     // Never use the value of an editable input as a label.
     const caption=tag==='input' && ['button','submit','reset'].includes(type)?attr('value'):'';
     const label=attr('aria-label') || named || labelText(node.labels?.[0]) || caption || attr('placeholder') ||
-      (editable?'':labelText(node)) || attr('title') || node.querySelector('img')?.alt || attr('name') || role;
+      (editable || (point && node.childElementCount && !node.matches(selector))?'':labelText(node)) || attr('title') || node.querySelector('img')?.alt || attr('name') || role;
     const name=redact(compact(label));
     const dialog=/^(?:yes|ok|okay|continue|proceed|next|finish|done)$/i.test(name)?
       node.closest('dialog,[role="dialog"],[role="alertdialog"]'):null;
@@ -119,7 +119,38 @@ export function tabView(request) {
       download:node.hasAttribute('download'),custom:node.hasAttribute('onclick')||node.hasAttribute('ping'),newTab,
       submit:!!form && ['submit','reset','image'].includes(node.type),inForm:!!form};
   }
-  if (request.kind==='snapshot') {
+  // Vision never walks the page for candidate actions. This local guard
+  // reports only viewport geometry and boxes to cover in the screenshot.
+  function privacyLayout() {
+    const masks=[];
+    for (const el of document.querySelectorAll('input,textarea,select,[contenteditable]:not([contenteditable="false" i]),[role=textbox],[role=searchbox]')) {
+      if (el.localName==='input' && ['button','submit','reset','image','checkbox','radio','range','hidden'].includes(el.type)) continue;
+      if (['input','textarea'].includes(el.localName) && el.type!=='password' && !el.value) continue;
+      const rect=el.getBoundingClientRect();
+      if (!rect.width || !rect.height || rect.right<=0 || rect.left>=innerWidth || rect.bottom<=0 || rect.top>=innerHeight) continue;
+      masks.push([Math.floor(rect.left),Math.floor(rect.top),Math.ceil(rect.right),Math.ceil(rect.bottom)]);
+    }
+    return {status:'ok',width:innerWidth,height:innerHeight,ratio:devicePixelRatio,
+      left:Math.round(scrollX),top:Math.round(scrollY),masks};
+  }
+  if (request.kind==='visionLayout') return privacyLayout();
+  if (request.kind==='visionTarget') {
+    // A model-selected point is immutable. Hit testing can veto an action,
+    // but it cannot choose, center, or relocate a target for the model.
+    const point=request.point;
+    const top=point?hit(point.x,point.y):focus();
+    if (!point && (!top || top===document.body)) return {status:'ok',empty:true};
+    if (!top) return stale;
+    // These controls live in separate documents. A check on the frame
+    // element alone would not catch a payment or a private field inside it.
+    if (top.matches('iframe,frame,embed,object')) return {status:'ok',blocked:true};
+    const node=point?(top.closest(selector)||top):top;
+    const info=describe(node,point);
+    if (!info) return {status:'ok',blocked:true};
+    state.controls=[{node,info,point,handler:node.getAttribute('onclick')}];
+    return {status:'ok',info,focused:focus()===node};
+  }
+  if (request.kind==='snapshot' || request.kind==='visionStart') {
     if (!document.body) return {status:'loading'};
     const current=state||{abort:new AbortController()};
     if (!state) {
@@ -151,6 +182,7 @@ export function tabView(request) {
     current.generation=request.generation;
     current.controls=[];
     current.expected=null;
+    if (request.kind==='visionStart') return privacyLayout();
     const active=focus();
     const controls=[], parts=[];
     let length=0, count=0;
@@ -205,10 +237,10 @@ export function tabView(request) {
   if (request.id!=null) {
     const item=state.controls[request.id-1];
     if (!item || item.handler!==item.node.getAttribute('onclick')) return stale;
-    const info=describe(item.node);
+    const info=describe(item.node,item.point);
     // Panel open/close can reflow the tab. Relocate the same DOM node only
     // before moving the pointer, then demand an exact match at mouse-down.
-    if (request.locate && info) {
+    if (request.locate && info && !item.point) {
       item.info.x=info.x;
       item.info.y=info.y;
     }

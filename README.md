@@ -1,6 +1,8 @@
 # Wayfinder for Windows
 
-This fork of ungoogled-chromium adds a local agent to the Windows browser toolbar. Connect a local chat model and press **Ctrl+Shift+Y** on a website or new tab. The agent can open sites, follow links into new tabs and use mouse and keyboard input while you work elsewhere. Leave **Run in background** on to switch tabs, close the panel or minimize the browser.
+This fork of ungoogled-chromium adds a local agent to the Windows browser toolbar. Connect a local vision model in **Model settings**, click **Check vision**, then press **Ctrl+Shift+Y** on a website or new tab. **Vision** is the default. The model sees screenshots of its task tab, reads images and points at what to click. Leave **Run in background** on to switch tabs, close the panel or minimize the browser.
+
+Vision sends each screenshot to your configured loopback API. Wayfinder keeps page markup, extracted text and control lists out of those requests. Use a trusted local server and avoid pages with sensitive information. Choose **Text** in the panel to use a text-only model.
 
 Try “Open the guide in a new tab and compare it with this page.” The agent follows links and clicks ordinary controls like “View” without prompting at every step. The panel numbers the tabs in the task. “Close tab 2” closes that task tab without confirmation. Typing still requires your approval. Handle purchases, messages and account changes yourself.
 

@@ -5,12 +5,15 @@ import {closeRequest} from './tab-commands.mjs';
 
 all('[data-icon]').forEach(n=>n.prepend(icon(n.dataset.icon)));
 const win=await chrome.windows.getCurrent();
+let preferred=(await chrome.storage.local.get('observationMode')).observationMode==='text'?'text':'vision';
 const drafts=new Map();
 let current,config,view={},sequence=0,request=0,offline=false,busy=false,errorText='';
 let rendered='',otherRows='',tabRows='',port;
 const originOf=tab=>tabOrigin(tab?.url);
 const canAct=()=>current && !!originOf(current) && !current.incognito && !current.pendingUrl;
 const active=()=>!!view.job||busy;
+const mode=()=>view.job?(view.mode||'text'):preferred;
+const chosenModel=which=>which==='vision' && config?.visionModel?config.visionModel:config?.model;
 function connect() {
   port=chrome.runtime.connect({name:'wayfinder-panel'});
   port.onDisconnect.addListener(()=>{port=null;});
@@ -92,19 +95,21 @@ function displayTabs(tabs) {
   $('taskTabs').querySelector('[data-agent=yes]')?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
 function update() {
-  const ready=canAct(), connected=config?.model && !offline, running=active();
+  const vision=mode()==='vision',model=chosenModel(mode());
+  const ready=canAct(), connected=model && !offline, running=active();
   const review=view.review;
   const launch=ready && originOf(current)===home;
   $('domain').textContent=launch?'Wayfinder':ready?new URL(current.url).host:'Current tab';
   $('title').textContent=launch?'New tab':ready?(current.title || new URL(current.url).host):'Protected browser page';
-  $('modelLabel').textContent=connected?config.model:'Local model';
-  $('modelButton').title=connected?config.model+' · Model settings':'Model settings';
+  $('modelLabel').textContent=connected?model:'Local model';
+  $('modelButton').title=connected?model+' · Model settings':'Model settings';
   displayOthers(view.others||[]);
   displayTabs(view.tabs||[]);
   displayMessages(view.messages||[]);
   $('introTitle').textContent=launch?'Where should I start?':'How can I help on this page?';
   $('explain').textContent=launch?'Name a website or paste an address in your prompt. I’ll open it in this tab and continue the task.':
-    ready?'I can follow links across sites, scroll and type in this tab while you work elsewhere.':'Use Ctrl+T to start from a new tab. This panel stays open as you browse.';
+    ready?(vision?'I can see this tab, read images and click what’s on screen while you work elsewhere.':
+      'I can follow links across sites, scroll and type in this tab while you work elsewhere.'):'Use Ctrl+T to start from a new tab. This panel stays open as you browse.';
   $('suggestions').hidden=!ready || launch;
   $('starters').hidden=!launch;
   $('connect').hidden=!!connected || running || offline;
@@ -118,11 +123,15 @@ function update() {
   $('resume').hidden=running || !view.paused || !ready || !connected;
   $('clear').disabled=$('modelButton').disabled=$('settings').disabled=running;
   $('mode').hidden=!ready && !running;
+  $('visionMode').setAttribute('aria-pressed',String(vision));
+  $('textMode').setAttribute('aria-pressed',String(!vision));
+  $('visionMode').disabled=$('textMode').disabled=running;
   if (view.job) $('background').checked=view.background;
   $('background').disabled=running;
   $('privacyText').textContent=running?
     (view.background?'Keep this tab open. You can switch tabs, close the panel or minimize Wayfinder.':'Leaving this tab or closing the panel will pause the task.'):
-    'Ordinary clicks run automatically. Your local model sees visible text. Typing needs approval.';
+    vision?'Your local model sees screenshots of the task tab. Typing needs approval.':
+      'Your local model sees visible text and controls. Typing needs approval.';
   $('progress').hidden=!running;
   $('count').textContent='Step '+Math.max(view.step||0,1);
   const controlled=view.tabs?.find(t=>t.id===view.id);
@@ -196,14 +205,16 @@ async function start(resume=false) {
   if (active() || !canAct()) return;
   const tab=current;
   const prompt=$('prompt').value.trim();
-  if ((!config?.model || offline) && (resume || !closeRequest(prompt)?.direct)) return settings();
+  const inputMode=resume?(view.mode||'text'):preferred;
+  const model=chosenModel(inputMode);
+  if ((!model || offline) && (resume || !closeRequest(prompt)?.direct)) return settings();
   if (resume?!view.paused:!prompt) return;
   busy=true;
   errorText='';
   update();
   try {
     await command('start',{windowId:win.id,url:tab.url,background:$('background').checked,prompt,resume,
-      base:config?.base,model:config?.model});
+      base:config?.base,model,mode:inputMode});
     if (!resume) {
       if (tab.id===current?.id) $('prompt').value='';
       const draft=drafts.get(tab.id);
@@ -228,6 +239,19 @@ $('pause').onclick=()=>control('pause');
 $('stop').onclick=()=>control('stop');
 $('resume').onclick=()=>start(true);
 $('background').onchange=remember;
+function selectMode(value) {
+  if (active()) return;
+  preferred=value;
+  chrome.storage.local.set({observationMode:value});
+  update();
+}
+$('visionMode').onclick=()=>selectMode('vision');
+$('textMode').onclick=()=>selectMode('text');
+chrome.storage.onChanged.addListener((changes,area)=>{
+  if (area!=='local' || !changes.observationMode) return;
+  preferred=changes.observationMode.newValue==='text'?'text':'vision';
+  update();
+});
 $('liveForm').onsubmit=e=>{e.preventDefault();start();};
 $('prompt').oninput=()=>{remember();if (offline) update();};
 $('prompt').onkeydown=e=>{

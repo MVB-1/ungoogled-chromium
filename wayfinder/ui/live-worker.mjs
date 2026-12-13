@@ -15,7 +15,7 @@ const jobFor=id=>jobs.get(recordFor(id)?.id);
 const newRecord=tab=>({id:crypto.randomUUID(),activeId:tab.id,tabs:[member(tab)],counter:1,messages:[]});
 
 function append(record,kind,text) {
-  record.messages.push({kind,text});
+  record.messages.push({kind,text,mode:record.mode});
   let size=0;
   for (let i=record.messages.length-1;i>=0;i--) {
     size+=record.messages[i].text.length;
@@ -73,7 +73,7 @@ function summary(r) {
   const j=jobs.get(r.id);
   const phase=j?.review?'Review':j?'Working':r.session?'Paused':r.last==='answer'?'Complete':'Check tab';
   const t=activeMember(r);
-  return {id:t.id,origin:t.origin,phase,step:j?.session.step,job:j?.key,background:r.background};
+  return {id:t.id,origin:t.origin,phase,mode:r.session?.mode||r.mode,step:j?.session.step,job:j?.key,background:r.background};
 }
 function status({id,origin}) {
   const r=recordFor(id), j=jobs.get(r?.id);
@@ -220,11 +220,13 @@ async function start(msg,documentId) {
     if (old) forget(old.id);
     else throw Error('Review or clear a previous tab conversation first.');
   }
+  const mode=msg.resume?(r.session.mode||'text'):(msg.mode==='text'?'text':'vision');
   const session=msg.resume?r.session:{
-    goal,step:0,origin,memory:'',startTab,startCounter:r.counter,
-    history:r.messages.filter(m=>m.kind==='user'||m.kind==='answer').slice(-4).map(m=>
+    goal,mode,step:0,origin,memory:'',startTab,startCounter:r.counter,
+    history:r.messages.filter(m=>(m.kind==='user'||m.kind==='answer') && (m.mode||'text')===mode).slice(-4).map(m=>
       (m.kind==='user'?'Previous user prompt: ':'Previous response: ')+m.text.slice(0,450))
   };
+  r.mode=mode;
   r.session=session;
   r.activeId=tab.id;
   session.origin=origin;

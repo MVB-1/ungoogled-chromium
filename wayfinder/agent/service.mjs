@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { cpSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { settings, listModels, livePlan } from './model.mjs';
+import { settings, listModels, livePlan, testVision } from './model.mjs';
 import { Blocked, Retry } from './web.mjs';
 import { Reader } from './reader.mjs';
 import { Store } from './store.mjs';
@@ -21,6 +21,9 @@ export function seedButton(data) {
 export function flags(data,native=false) {
   const panel = join(data,'Panel');
   return ['--user-data-dir='+join(data,'Browser'), '--no-first-run','--no-default-browser-check',
+    // Force a fresh composited surface for a tab-scoped screenshot. On
+    // Windows the old path stalls when a tab or its window is hidden.
+    '--enable-features=CDPScreenshotNewSurface',
     '--load-extension='+panel, ...(native ? ['--wayfinder'] : ['--custom-ntp='+origin+'/index.html']),
     '--new-window',origin+'/index.html#launch'];
 }
@@ -48,6 +51,10 @@ export async function dispatch(runner, req, signal) {
       return {};
     }
     case 'live': return livePlan(store.config,runner.key,req.input,signal);
+    case 'testVision': {
+      const config=settings(req.config);
+      return testVision(config,sessionKey(req,runner,config),req.image,signal);
+    }
     case 'status': {
       const tasks = [...store.tasks.values()].sort((a,b)=>b.created-a.created);
       const item = store.tasks.get(req.id);
@@ -95,11 +102,14 @@ export async function bridge(runner) {
       req.setEncoding('utf8');
       for await (const part of req) {
         payload += part;
-        if (payload.length>64000) throw new Blocked('Request too large.');
+        if (payload.length>2500000) throw new Blocked('Request too large.');
       }
+      const data=JSON.parse(payload);
+      if (payload.length>64000 && data.op!=='testVision' && !(data.op==='live' && data.input?.mode==='vision'))
+        throw new Blocked('Request too large.');
       const abort=new AbortController();
       res.once('close',()=>abort.abort());
-      reply(200,await dispatch(runner,JSON.parse(payload),abort.signal));
+      reply(200,await dispatch(runner,data,abort.signal));
     } catch (error) {
       reply(error instanceof Retry?503:400,{error:error instanceof Blocked || error instanceof Retry ? error.message : 'Could not complete that request.'});
     }

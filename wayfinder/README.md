@@ -6,7 +6,8 @@ Wayfinder combines an agent for your current tab with a tray agent for research 
 
 1. Extract the Windows x64 ZIP into a folder you control. Keep the folder together and run **Wayfinder.exe**. Starting `Engine\chrome.exe` directly skips the agent.
 2. Select **Try an offline demo** to see a two-page task with scripted actions and sample data. No server is needed for the demo.
-3. For your own tasks, start your local chat model server. In **Connect model**, choose a preset or enter a loopback API base. Select **Find models**, choose or type a chat model ID, then **Save settings**.
+3. Start a local model server. In **Connect model**, choose a preset or enter your loopback API base. Select **Find models**, then choose or type a **Model ID**. For Vision, choose a model that accepts pictures. If you prefer a separate vision model on the same server, put its ID in **Vision model**.
+4. Click **Check vision**. Wayfinder generates a random four-digit picture and asks the model to read it. This check uses no browser page. If it fails, check the selected model, image support, vision projector and context size. Select **Save settings**. Text-only models work in **Text** mode.
 
 | Server | Preset base URL |
 | --- | --- |
@@ -25,13 +26,13 @@ The optional bearer key stays in agent memory. Re-enter it after exiting the tra
 <img align="right" width="258" src="agent-panel.png" alt="Wayfinder agent on a local test site with Run in background enabled">
 
 1. On a website or new tab, click the **Wayfinder** toolbar button or press **Ctrl+Shift+Y**. A new profile starts with the button pinned. If you cannot see it, pin Wayfinder in Chromium's Extensions menu or right-click the page and choose **Open Wayfinder agent**.
-2. Describe the outcome, such as “Find out how much a printed map costs.” Press **Enter** to send. Use **Shift+Enter** for a new line. The agent chooses controls using visible page text. The panel shows the target site, steps taken and the result.
+2. Leave **Vision** selected and describe the outcome, such as “Find out how many printed maps are in the East Room.” Press **Enter** to send. Use **Shift+Enter** for a new line. The model looks at the current screenshot and points at its next target. The panel shows the site, steps taken and result. **Text** is available for text-only models. The panel remembers your choice. A running task keeps its original mode when paused and resumed.
 3. Leave **Run in background** checked to use another tab or app, close the panel, or minimize Wayfinder. Leave the task tab open. Reopen the panel on any tab to check progress. **Go to tab** returns to the task. **Stop** works from the other tab too. The toolbar badge shows the number of active tasks, an exclamation mark for attention, or a check for an unread result.
 4. If you want the agent to work only while you watch, uncheck **Run in background** before sending. Leaving the tab, switching windows or closing the panel then pauses the run. Click, type or scroll on the controlled page to take over. **Pause** and **Resume** keep the goal and read the page again. **Stop** ends the run. Chromium also shows a debugging bar with its own cancel control.
 
 The [extension service worker](ui/live-worker.mjs) owns the job independently of the panel. It uses [Chromium's debugger API](https://developer.chrome.com/docs/extensions/reference/api/debugger) on the chosen tab for mouse movement, clicks, wheel input, text insertion and a small set of keys. It does not use the desktop cursor, Windows keystroke injection, the clipboard or a remote debugging port. An [active debugger session](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle#chrome_118) keeps the worker running. The PC must stay awake and the tray and local inference server must stay available.
 
-After a navigation in the background, the driver can emulate focus inside the target renderer so the newly loaded document can receive input. The site may then consider itself visible. This operation does not activate its tab or restore the Windows window. The driver checks mouse delivery against a trusted page event or navigation and pauses on an unconfirmed click. Sites can still open dialogs or new windows of their own.
+For background tasks, the driver can emulate focus inside the target renderer so the site can draw frames and receive input. The site may consider itself visible. This operation leaves your selected tab and Windows focus alone. The driver checks mouse delivery against a trusted page event or navigation and pauses on an unconfirmed click. Sites can still open dialogs or new windows of their own.
 
 <br clear="right">
 
@@ -63,17 +64,29 @@ Links that open a new tab keep both pages in the same task. You can also ask to 
 
 <br clear="right">
 
-Standalone closes work without model inference. Save unsaved work first. If a name is ambiguous, use the number instead. The extension resolves [close instructions](ui/tab-commands.mjs) from your current prompt. Neither page content nor a model action can issue a close command. The agent sees the tabs in the task, with brief excerpts from earlier observations in the same run. Other tab titles and contents stay out of the model request.
+Standalone closes work without model inference. Save unsaved work first. If a name is ambiguous, use the number instead. The extension resolves [close instructions](ui/tab-commands.mjs) from your current prompt. Neither page content nor a model action can issue a close command. Vision sees task tab numbers and hosts. It takes a fresh screenshot when it switches between them. Text can include brief excerpts from other tabs in the same task. Unrelated tabs stay out of both requests.
 
-For ordinary new-tab links the extension creates the tab directly. For a page script that opens a tab during an input, Wayfinder checks the debugger event, the new target's originating frame using the `webNavigation` permission, and the destination. A script may briefly select the new tab. In background mode Wayfinder returns to your previous selection if the new tab still has focus. Unverified popups, separate windows, or unexpected changes of site can interrupt the task. Taking a task tab to another site yourself removes it from the group.
+Vision clicks links at the model's chosen coordinates. It can use Ctrl-click to open a regular link in another tab. When a click opens a tab, Wayfinder checks that Chromium attributes the navigation to the task's top frame and that the destination matches. A site may briefly select the new tab. In background mode Wayfinder returns to your previous selection if the new tab still has focus. Unverified popups, separate windows or unexpected changes of site can interrupt the task. Taking a task tab to another site yourself removes it from the group.
 
 **Live tab limits.** Each task can have up to ten tabs in one window. Background runs pause after 120 steps or 24 hours. Foreground-only runs pause after 40 steps or 30 minutes. **Resume** grants another set of steps. Closing the last task tab or quitting Chromium ends live control. Conversation history and progress live in extension session memory, with up to 30 conversations. The **+** button clears the current conversation and group. Research tasks started from the workspace have separate, durable storage.
 
-**Page access.** Opening the panel alone reads tab titles and addresses for context. On Send, the local model receives your prompt, relevant recent conversation, site origin, page title, viewport text and control labels. The agent skips form values and editable drafts when building the model view, but visible text can still contain personal information. Use trusted sites and a trusted local model. The live agent uses the tab's existing login and cookies. Its [input policy](ui/live-policy.mjs) restricts controls and checks for risky actions, but a website can attach unexpected behavior to a seemingly ordinary link, key, hover or button. Do not leave it unattended on sensitive pages.
+## What the model sees
 
-Only regular HTTP and HTTPS sites are supported. The agent uses the top frame, readable text and identifiable controls. Chromium settings, extension pages, private windows, embedded frames, protected sites, image-only content and canvas-only interfaces are outside this mode. A page observation includes up to 6,500 characters and 80 visible controls. A model can choose a control by number. It cannot supply executable code, desktop shortcuts, selectors or arbitrary coordinates.
+Opening the panel shows the current title and address locally. A task starts when you send a prompt. Both modes use your prompt, recent conversation in the same mode, action history and task tabs. The new-tab workspace is a launch surface. Its saved tasks and settings stay out of the request.
+
+**Vision** sends one bounded JPEG of the task viewport at a time as an OpenAI-compatible `image_url` data URL. It works with images and canvas interfaces. [The request builder](agent/vision.mjs) excludes page source, extracted text, controls, selectors, titles, URL paths and previous page excerpts. A server that rejects the image stops the visual task. Wayfinder never silently changes to Text.
+
+[The driver](ui/tab-driver.mjs) captures only the attached tab, even while you use another app. The model returns a point on a 0–1000 scale. Wayfinder maps it to the viewport. If a click lands within five CSS pixels of the top or bottom edge of a single, high-contrast filled button, [the image processor](ui/vision-frame.mjs) can center the click vertically using only the screenshot. The driver checks the picture around the point again before acting. A moved target triggers a new observation before any click.
+
+The browser still uses [local checks](ui/tab-view.mjs) to cover common filled fields, detect manual input, verify focus and block risky actions at the selected point. These checks do not choose click targets for the model. Images stay out of the task database and extension session storage. Visible personal data can remain in screenshots, including text in images, embedded frames and custom editors. Your server may log images. Use a trusted local server and avoid sensitive pages.
+
+**Text** sends the title, site origin, up to 6,500 characters of visible text and up to 80 numbered controls. The agent skips form values and editable drafts. Text mode can select a control by number.
+
+Both modes support ordinary HTTP and HTTPS tabs. Browser settings, extensions, private windows and other protected pages are excluded. Input checks run in the top frame. Embedded controls may be inaccessible. The model cannot run scripts, supply selectors or use desktop shortcuts. The agent uses the current site's login and cookies. Its [input policy](ui/live-policy.mjs) cannot guarantee what a website will do. Visual models can misread labels and miss small buttons. A site can attach unexpected actions to an ordinary click or key. Use trusted sites and check important results.
 
 ## Start research in the new-tab workspace
+
+The separate tray agent uses text for saved research, monitoring and drafts. For an interactive page, open its tab and use **Vision** in the toolbar panel.
 
 - **Research** — Start the prompt with “Open” and a public HTTPS address, or add up to eight public HTTPS addresses under **Sources**. The reader opens those addresses without a second prompt. To start from a web search, enter the exact public terms under **Search**. Starting the task sends those terms to DuckDuckGo. A new search proposed by the model pauses for a decision. You can decline and continue with existing material.
 - **Monitor** — Select **Watch a page**, provide one public page, set the interval, and give the agent enough hours and steps. Wayfinder compares the extracted text and asks the model for a report after the first change. Open **Sources** to inspect earlier and updated excerpts. A rotating banner or timestamp can count as a change.
@@ -155,9 +168,11 @@ After building the standard distribution, run the following commands from the re
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/browser.mjs
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/upgrade.mjs
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/upgrade.mjs --previous
+.\build\Wayfinder\Runtime\node.exe wayfinder/tests/upgrade.mjs --from-text
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --long
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --sites
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --clicks
+.\build\Wayfinder\Runtime\node.exe wayfinder/tests/vision-browser.mjs --long
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/endurance.mjs
 ```
 
@@ -169,14 +184,17 @@ The `--sites` test maps two synthetic hostnames to a local HTTP server. It check
 
 The `--clicks` test upgrades a disposable 1.2.0 profile with the tray connection still active, then gives the agent a single inventory question. It must click “VIEW”, reveal room choices and find the answer in another tab while minimized. The fixture also checks a same-tab script navigation, a native input button, a disguised profile change, a form submission and a destructive confirmation dialog. With `--real` or `--desktop`, only the inventory question runs.
 
-To repeat the search and unattended navigation with a real local chat model, use an unauthenticated loopback test server. Only synthetic data is used. Replace the model ID and API base below with values for that server.
+The vision test uses the default panel mode and an isolated high-DPI profile. It decodes the outgoing JPEG to find a randomized canvas target, checks field masking and verifies trusted input while minimized. It also checks approvals, cancellation, moving targets, child tabs, switching between sites and a requested close while another tab stays selected. With `--long`, the panel closes during a 38-second model call and the agent must continue while minimized.
+
+To run the browser tests with a real local model, use an unauthenticated loopback test server. Only synthetic data is used. Replace the model ID and API base below with values for that server. The Vision test requires image input. It checks a random four-digit sample, a canvas-only click and a choice among three buttons with identical captions.
 
 ```powershell
 $env:WAYFINDER_TEST_BASE = 'http://127.0.0.1:1234/v1'
 $env:WAYFINDER_TEST_MODEL = 'your-model-id'
+.\build\Wayfinder\Runtime\node.exe wayfinder/tests/vision-browser.mjs --real --desktop
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --real
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --real --sites
 .\build\Wayfinder\Runtime\node.exe wayfinder/tests/live-browser.mjs --real --clicks --desktop
 ```
 
-Append `--desktop` to the last command to test a separate Windows Chromium window in its minimized state. The default test mode is headless. Use `--desktop --navigation` in place of `--real` to verify the same Windows input sequence using a deterministic local test server.
+The `--desktop` option uses a separate Windows Chromium window. The default is headless. For the text navigation test, use `--desktop --navigation` in place of `--real` to verify the same Windows input sequence with a deterministic local test server.

@@ -256,6 +256,10 @@ try {
   await until(()=>findTarget(origin+'/panel.html'),'actual Chromium side panel');
   panel=await attach((await findTarget(origin+'/panel.html')).targetId);
   await ready('document.getElementById("title")?.textContent==="New tab" && document.getElementById("state").textContent==="Ready"');
+  // This suite exercises the text observation path. The vision fixtures
+  // start with the default mode in their own profile.
+  await click('textMode');
+  await ready('document.getElementById("textMode").getAttribute("aria-pressed")==="true"');
   if (clicks) await clickTest();
   else if (sites) await siteTest();
   else {

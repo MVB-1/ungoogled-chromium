@@ -42,11 +42,13 @@ export class TaskTabs {
         this.update();
       }
     });
+    driver.vision=job.session.mode==='vision';
     return driver;
   }
   open(url) {return this.driver.open(url);}
   current() {return this.driver.current();}
   check() {return this.driver.check();}
+  visionTarget(point,click) {return this.driver.visionTarget(point,click);}
   watch() {return this.driver.watch();}
   close() {return this.driver.close();}
   permitted() {
@@ -60,9 +62,10 @@ export class TaskTabs {
     const view=await this.driver.snapshot();
     const t=currentMember(this.record,this.driver.tabId);
     if (!t || t.origin!==view.origin) throw new Interrupt('The task tab changed.');
-    t.title=view.title;
+    if (!this.driver.vision) t.title=view.title;
+    else t.title=(await this.driver.current()).title?.slice(0,160)||'';
     const allowed=this.permitted();
-    this.excerpts.set(t.id,view.text.slice(0,600));
+    if (!this.driver.vision) this.excerpts.set(t.id,view.text.slice(0,600));
     view.tabs=this.record.tabs.map(item=>({
       tab:item.number,host:item.origin===home?'New tab':new URL(item.origin).host,
       title:item.title,current:item===t,opened:item.opened,closeOnFinish:allowed.includes(item.number)||undefined,
@@ -173,13 +176,16 @@ export class TaskTabs {
       };
       try {
         await d.perform(action,view);
-        if (!popup) return;
+        // Ctrl-click can create a navigation target without Page.windowOpen.
+        // The checked href is only an expectation, never a URL to execute.
+        // Still require both the creation event and the originating frame.
+        if (!popup && !action.expectedChild) return;
         if (this.record.tabs.length>=10) throw new Interrupt('This task already has ten tabs.');
         for (let i=0;i<15;i++) {
           for (const id of launched) {
             if (!created.has(id)) continue;
             const child=await chrome.tabs.get(id).catch(()=>null);
-            if (child && matchesVisit(popup,child.pendingUrl||child.url)) {
+            if (child && matchesVisit(popup||action.expectedChild,child.pendingUrl||child.url)) {
               // A site's window.open can select the new tab. Return to the
               // user's last selection only if that child still has focus.
               if (job.background && child.active && prior!=null && prior!==child.id) {
@@ -201,7 +207,7 @@ export class TaskTabs {
                   }
                 }
               }
-              return await this.join(child.id,popup);
+              return await this.join(child.id,popup||action.expectedChild);
             }
           }
           await delay(100,this.signal);

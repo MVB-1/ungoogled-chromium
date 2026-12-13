@@ -1,4 +1,5 @@
 import {tabView} from './tab-view.mjs';
+import {renderFrame,sceneKey,stableTarget,alignButton} from './vision-frame.mjs';
 import {usable,homeTab,home,matchesVisit,browseAddress} from './sites.mjs';
 
 const codes={Tab:9,Enter:13,Escape:27,PageUp:33,PageDown:34,End:35,Home:36,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40};
@@ -10,6 +11,8 @@ const messages={
   loading:'The page is still loading. Try again in a moment.'
 };
 export class Interrupt extends Error {}
+// Can only be raised before sending input. A fresh observation is safe.
+export class FrameChanged extends Interrupt {}
 export function delay(ms,signal) {
   return new Promise((resolve,reject)=>{
     signal.throwIfAborted();
@@ -98,6 +101,9 @@ export class TabDriver {
     this.attached=true;
     this.signal.throwIfAborted();
     await this.send('Page.enable');
+    // Opening the debugger and the panel can animate both edges of the
+    // tab. Let that settle before sending the first frame to a slow model.
+    if (this.vision) await delay(400,this.signal);
     const actual=await this.current();
     if (actual.url!==expectedURL) throw new Interrupt('The page navigated before the task began.');
   }
@@ -138,12 +144,11 @@ export class TabDriver {
     const {frameTree}=await this.send('Page.getFrameTree');
     if (!usable(frameTree.frame.url) || new URL(frameTree.frame.url).origin!==new URL(tab.url).origin)
       throw new Interrupt('The current page is unavailable for tab control.');
-    // A document that first loads while minimized may never produce the
-    // initial frame needed for mouse routing. Enable renderer focus only
-    // for this case. This does not select the tab or raise its window.
-    if (this.background && this.loader && (this.emulated || this.loader!==frameTree.frame.loaderId)) {
+    // A hidden document may stop drawing frames. Keep the task renderer
+    // active for background screenshots without selecting or raising it.
+    if (this.background && (this.vision || (this.loader && (this.emulated || this.loader!==frameTree.frame.loaderId)))) {
       const win=await chrome.windows.get(this.windowId);
-      const enabled=!tab.active || !win.focused || win.state==='minimized';
+      const enabled=this.vision || !tab.active || !win.focused || win.state==='minimized';
       if (enabled!==!!this.emulated) {
         await this.send('Emulation.setFocusEmulationEnabled',{enabled});
         this.emulated=enabled;
@@ -154,10 +159,46 @@ export class TabDriver {
     this.frame=frameTree.frame.id;
     this.generation=crypto.randomUUID();
     this.url=tab.url;
+    if (this.vision) {
+      this.visual=null;
+      this.visual=await this.capture(await this.lens('visionStart'),true);
+      const {layout}=this.visual;
+      await this.check();
+      return {origin:new URL(tab.url).origin,width:layout.width,height:layout.height,
+        screenWidth:this.visual.width,screenHeight:this.visual.height,image:this.visual.image,
+        scene:sceneKey(this.visual),controls:[],scroll:{}};
+    }
     const view=await this.lens('snapshot');
     if (view.origin!==new URL(this.url).origin) throw new Interrupt(messages.stale);
     await this.check();
     return view;
+  }
+  async capture(layout,forModel) {
+    // Page.captureScreenshot is scoped to this debugger target. Never use
+    // captureVisibleTab, a desktop screenshot, or a fallback to page text.
+    for (let attempt=0;attempt<3;attempt++) {
+      const {data}=await this.send('Page.captureScreenshot',{
+        format:'jpeg',quality:94,fromSurface:true,captureBeyondViewport:false
+      });
+      const after=await this.lens('visionLayout');
+      if (JSON.stringify(layout)===JSON.stringify(after) && after.width>0 && after.height>0) {
+        const frame=await renderFrame(data,after,forModel);
+        this.signal.throwIfAborted();
+        return frame;
+      }
+      layout=after;
+      await delay(120,this.signal);
+    }
+    throw new Interrupt('The viewport is still moving. Resume after it settles.');
+  }
+  async visionTarget(point,click) {
+    if (!this.visual) throw new Interrupt('A new screenshot is needed.');
+    await this.check();
+    const layout=await this.lens('visionLayout');
+    if (JSON.stringify(layout)!==JSON.stringify(this.visual.layout))
+      throw new FrameChanged('The viewport changed before the action. No input was sent.');
+    if (point && click) point=alignButton(this.visual,point);
+    return this.lens('visionTarget',{point});
   }
   async check(options) {
     const tab=await this.current();
@@ -184,13 +225,19 @@ export class TabDriver {
   armNavigation() {
     this.activation={origin:new URL(this.url).origin,expires:performance.now()+600};
   }
-  async point(id,click,track=false) {
+  async point(id,click,track=false,newTab=false) {
     const {x,y}=await this.check({id,locate:true});
+    if (this.vision) {
+      const fresh=await this.capture(await this.lens('visionLayout'),false);
+      if (!stableTarget(this.visual,fresh,{x,y}))
+        throw new FrameChanged('The picture changed before the click. No input was sent.');
+      await this.check({id});
+    }
     await this.send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
     if (!click) return;
     await delay(90,this.signal);
     await this.check({id,event:'pointerdown'});
-    const mouse={x,y,button:'left',clickCount:1};
+    const mouse={x,y,button:'left',clickCount:1,modifiers:newTab?2:0};
     if (track) this.armNavigation();
     await this.send('Input.dispatchMouseEvent',{...mouse,type:'mousePressed',buttons:1});
     await this.send('Input.dispatchMouseEvent',{...mouse,type:'mouseReleased',buttons:0});
@@ -207,10 +254,10 @@ export class TabDriver {
       'The page received a press but no confirmed click. Check the result before resuming.':
       'The browser did not deliver this click. Check the page before resuming.');
   }
-  async key(id,key,typed,track=false) {
+  async key(id,key,typed,track=false,newTab=false) {
     await this.check({id,focus:true,event:'keydown',key,typed});
     const code=codes[key];
-    const info={key,code:key,windowsVirtualKeyCode:code,nativeVirtualKeyCode:code};
+    const info={key,code:key,windowsVirtualKeyCode:code,nativeVirtualKeyCode:code,modifiers:newTab?2:0};
     if (track) this.armNavigation();
     await this.send('Input.dispatchKeyEvent',{...info,type:key==='Enter'?'keyDown':'rawKeyDown',
       ...(key==='Enter'?{text:'\r',unmodifiedText:'\r'}:{})});
@@ -276,8 +323,8 @@ export class TabDriver {
     if (action.navigateTo) return this.visit(action);
     if (action.action==='click' || (action.action==='press' && action.key==='Enter')) {
       try {
-        if (action.action==='click') await this.point(action.id,true,true);
-        else await this.key(action.id,action.key,undefined,true);
+        if (action.action==='click') await this.point(action.id,true,true,action.separateLink);
+        else await this.key(action.id,action.key,undefined,true,action.separateLink);
         if (!this.popupPending) await delay(540,this.signal);
         if (this.activation?.target) await this.arrive(this.activation.target);
       } finally {
@@ -298,6 +345,7 @@ export class TabDriver {
     if (!this.popupPending) await delay(540,this.signal);
   }
   async close() {
+    this.visual=null;
     chrome.debugger.onDetach.removeListener(this.detach);
     chrome.debugger.onEvent.removeListener(this.event);
     if (this.attached) {
